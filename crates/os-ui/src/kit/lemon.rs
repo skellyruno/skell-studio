@@ -441,6 +441,123 @@ pub fn plug_panel(c: &mut Canvas, r: Rect) {
     outlined(c, r, 10.0, plug::PANEL_LINE, plug::PANEL);
 }
 
+
+/// Static, source-drawn hardware identities for stock plugin editors. The
+/// Skelly wordmark and all audio/state/parameter identities stay independent.
+#[derive(Clone, Copy)]
+pub struct HardwareFace {
+    pub accent: Color,
+    background: Color,
+    panel: Color,
+    trim: u8,
+}
+
+/// The editor's presentation word, never its persisted plugin identifier.
+pub fn hardware_identity(word: &str) -> HardwareFace {
+    let (accent, background, panel, trim) = match word {
+        "BALANCE" => (0xc9d1c5, 0x222b28, 0x38403b, 1),
+        "CHORUS" => (0x83c9e8, 0x182831, 0x283d49, 2),
+        "FAST DISTORTION" => (0xff925c, 0x30211b, 0x47332a, 3),
+        "FILTER" => (0xc7df8a, 0x252b1b, 0x373e28, 4),
+        "FLANGER" => (0x65dfd1, 0x182d2d, 0x25413e, 5),
+        "FORMULA CONTROLLER" => (0xb1b8ff, 0x242436, 0x373749, 3),
+        "PEAK CONTROLLER" => (0xbceba5, 0x202c22, 0x304332, 4),
+        "PHASER" => (0xc7a6f5, 0x2d2236, 0x40314e, 2),
+        "SOFT CLIPPER" => (0xf0bd7a, 0x30291e, 0x463a2c, 1),
+        "STEREO ENHANCER" => (0x8dd5ff, 0x1b2938, 0x263d4d, 4),
+        "STEREO SHAPER" => (0x9dd8c0, 0x1e2c2b, 0x30423e, 5),
+        "TRANSIENT PROCESSOR" => (0xf5d77e, 0x302b1b, 0x443d28, 3),
+        "VOCODER" => (0xb9e792, 0x232d20, 0x34462e, 5),
+        "TAPE" => (0xdca780, 0x2e2420, 0x42332b, 1),
+        "HALL" => (0x9bbaff, 0x22263a, 0x323a50, 2),
+        "DELAY" => (0xe2b376, 0x2e281d, 0x443927, 3),
+        "REVERB" => (0x91cbb9, 0x1c302e, 0x2a443d, 5),
+        "LIMITER" => (0xf3b2aa, 0x332425, 0x463334, 4),
+        _ => return HardwareFace { accent: brand::MAIN, background: plug::BG, panel: plug::PANEL, trim: 0 },
+    };
+    HardwareFace { accent: Color::rgb(accent), background: Color::rgb(background), panel: Color::rgb(panel), trim }
+}
+
+/// Paint behind the existing controls. No simulated meters, new hit targets,
+/// animation timers, textures, or access to the audio engine.
+pub fn hardware_background(c: &mut Canvas, r: Rect, face: HardwareFace) {
+    c.clear(face.background);
+    if face.trim == 0 || r.w < 20.0 || r.h < 20.0 { return; }
+    c.fill_rect_gradient(r, face.background.shade(0.09), face.background.shade(-0.13), 0.0);
+    let rail = face.accent.with_alpha(115);
+    c.fill_rect(Rect::new(r.x + 6.0, r.y + 1.0, r.w - 12.0, 1.0), rail);
+    c.fill_rect(Rect::new(r.x + 6.0, r.bottom() - 2.0, r.w - 12.0, 1.0), rail.with_alpha(52));
+}
+
+/// Chassis bevel, finish and peripheral detailing. Detail is confined to the
+/// inside edge of existing panels; controls and display wells paint afterwards.
+pub fn hardware_panel(c: &mut Canvas, r: Rect, face: HardwareFace) {
+    if face.trim == 0 || r.w < 26.0 || r.h < 22.0 {
+        plug_panel(c, r);
+        return;
+    }
+    let radius: f32 = match face.trim { 1 => 5.0, 2 => 9.0, 3 => 4.0, 4 => 3.0, _ => 7.0 };
+    c.fill_rect_gradient(r, face.panel.shade(0.08), face.panel.shade(-0.12), radius);
+    c.stroke_rrect(r.inset(0.5), radius, 1.0, Color::rgb(0x141719));
+    let ink = face.accent.with_alpha(105);
+    let faint = face.accent.with_alpha(42);
+    let (l, t, rr, b) = (r.x, r.y, r.right(), r.bottom());
+    c.fill_rect(Rect::new(l + 9.0, t + 2.0, r.w - 18.0, 1.0), faint);
+    match face.trim {
+        // Machined fasteners in the corner rails.
+        1 => for x in [l + 6.0, rr - 6.0] {
+            for y in [t + 6.0, b - 6.0] {
+                c.fill_circle(x, y, 2.0, Color::rgb(0x161819));
+                c.line(x - 1.1, y, x + 1.1, y, 0.8, ink);
+            }
+        },
+        // Twin anodized rails.
+        2 => for y in [t + 4.0, b - 4.0] {
+            c.fill_rect(Rect::new(l + 10.0, y, (r.w * 0.22).min(r.w - 20.0), 1.0), ink);
+            c.fill_rect(Rect::new(rr - 10.0 - (r.w * 0.22).min(r.w - 20.0), y, (r.w * 0.22).min(r.w - 20.0), 1.0), faint);
+        },
+        // Recessed ventilation slots, strictly along the bottom lip.
+        3 => for i in 0..5 {
+            let x = r.cx() + (i as f32 - 2.0) * 4.0;
+            c.fill_rrect(Rect::new(x - 1.0, b - 4.0, 2.0, 2.0), 0.7, ink);
+        },
+        // Engraved calibration ticks (static trim, not a signal meter).
+        4 => for i in 0..5 {
+            let x = l + 6.0 + (r.w - 12.0) * i as f32 / 4.0;
+            c.fill_rect(Rect::new(x, b - 4.0, 1.0, 2.0), ink);
+        },
+        // Patchbay-style corner brackets.
+        _ => for (x, sign) in [(l + 4.0, 1.0), (rr - 4.0, -1.0)] {
+            c.line(x, t + 5.0, x + sign * 5.0, t + 5.0, 1.0, ink);
+            c.line(x, t + 5.0, x, t + 10.0, 1.0, ink);
+            c.line(x, b - 5.0, x + sign * 5.0, b - 5.0, 1.0, faint);
+            c.line(x, b - 5.0, x, b - 10.0, 1.0, faint);
+        },
+    }
+}
+
+#[cfg(test)]
+mod hardware_identity_tests {
+    use super::*;
+    #[test]
+    fn stock_faces_are_distinct_and_have_a_legacy_fallback() {
+        let words = ["BALANCE", "CHORUS", "FAST DISTORTION", "FILTER", "FLANGER", "FORMULA CONTROLLER", "PEAK CONTROLLER", "PHASER", "SOFT CLIPPER", "STEREO ENHANCER", "STEREO SHAPER", "TRANSIENT PROCESSOR", "VOCODER", "TAPE", "HALL", "DELAY", "REVERB", "LIMITER"];
+        for (i, word) in words.iter().enumerate() {
+            let face = hardware_identity(word);
+            assert!((1..=5).contains(&face.trim), "{word}");
+            assert_ne!(face.background, plug::BG, "{word}");
+            for other in &words[..i] {
+                let previous = hardware_identity(other);
+                assert_ne!(face.accent, previous.accent, "{word} / {other}");
+                assert_ne!(face.panel, previous.panel, "{word} / {other}");
+            }
+        }
+        let unknown = hardware_identity("UNKNOWN");
+        assert_eq!(unknown.trim, 0);
+        assert_eq!(unknown.accent, brand::MAIN);
+    }
+}
+
 /// Greys out a panel (`plug_panel`) whose controls do nothing yet: the editor background over it, at the strength of
 /// the app's veil over controls that are not available.
 pub fn plug_veil(c: &mut Canvas, r: Rect) {

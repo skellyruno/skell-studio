@@ -175,7 +175,8 @@ fn level_y(a: f32) -> f32 {
 pub fn paint(c: &mut Canvas, t: &Palette, m: &dyn Model, st: &ViewState, look: &Look, hint: &str) -> Vec<Hit> {
     let mut ui = Ui { c, t, m, st, hits: Vec::new() };
     ui.c.begin_frame(None);
-    ui.c.clear(plug::BG);
+    let face = lemon::hardware_identity("LIMITER");
+    lemon::hardware_background(ui.c, Rect::new(0.0, 0.0, W as f32, H as f32), face);
     view_strip(&mut ui);
     display(&mut ui, look);
     if !hint.is_empty() {
@@ -185,7 +186,7 @@ pub fn paint(c: &mut Canvas, t: &Palette, m: &dyn Model, st: &ViewState, look: &
     }
     headings(&mut ui);
     for r in [LOUDNESS_CARD, MODE_CARD, GATE_CARD] {
-        lemon::plug_panel(ui.c, r);
+        lemon::hardware_panel(ui.c, r, face);
     }
     // The mode card's loudness controls (CEIL; THRES, KNEE, RATIO) sit under LOUDNESS, its envelope under ENVELOPE.
     ui.c.fill_rect(Rect::span(283.0, 283.0, 190.0, 264.0), plug::PANEL_LINE);

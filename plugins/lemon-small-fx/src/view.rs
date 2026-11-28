@@ -99,6 +99,7 @@ struct Ui<'a> {
     m: &'a dyn Model,
     st: &'a ViewState,
     hits: Vec<Hit>,
+    face: skell::HardwareFace,
 }
 
 impl Ui<'_> {
@@ -120,11 +121,12 @@ pub fn values(spec: &Spec, m: &dyn Model) -> [i32; MAX] {
 /// Paints the editor; `hint` (empty when the host shows it) goes in the hint well, or over the display's top-left
 /// corner.
 pub fn paint(spec: &Spec, c: &mut Canvas, t: &Palette, m: &dyn Model, st: &ViewState, hint: &str) -> Vec<Hit> {
-    let mut ui = Ui { c, t, m, st, hits: Vec::new() };
+    let face = skell::hardware_identity(spec.word);
+    let mut ui = Ui { c, t, m, st, hits: Vec::new(), face };
     ui.c.begin_frame(None);
-    ui.c.clear(plug::BG);
+    skell::hardware_background(ui.c, Rect::new(0.0, 0.0, spec.size.0 as f32, spec.size.1 as f32), face);
     for card in spec.cards {
-        skell::plug_panel(ui.c, Rect::span(card.x0, card.x1, card.y0, card.y1));
+        skell::hardware_panel(ui.c, Rect::span(card.x0, card.x1, card.y0, card.y1), face);
         if !card.heading.is_empty() {
             heading(&mut ui, card.x0, card.x1, card.y0 - 12.0, card.heading);
         }
@@ -216,11 +218,11 @@ fn knob(ui: &mut Ui, id: &str, cx: f32, cy: f32, r: f32, cap: &str, bipolar: boo
     let target = Target::Knob(id.into());
     let hr = Rect::new(cx - r - 3.0, cy - r - 3.0, 2.0 * r + 6.0, 2.0 * r + 6.0);
     let st = ui.state(hr, &target);
-    skell::dial(ui.c, cx, cy, r, if r > SMALL { 3.2 } else { 2.8 }, ui.m.norm(id), bipolar, brand::MAIN, st);
+    skell::dial(ui.c, cx, cy, r, if r > SMALL { 3.2 } else { 2.8 }, ui.m.norm(id), bipolar, ui.face.accent, st);
     if cap.is_empty() {
         let lh = ui.c.line_height(LABEL);
         let text = ui.m.text(id);
-        ui.c.text_center(LABEL, Rect::new(cx - 50.0, cy + r + 6.0, 100.0, lh), brand::MAIN, &text);
+        ui.c.text_center(LABEL, Rect::new(cx - 50.0, cy + r + 6.0, 100.0, lh), ui.face.accent, &text);
     } else {
         inst::caption(ui.c, ui.t, cx, cy + r + 7.0, cap, false);
     }
@@ -300,13 +302,13 @@ fn shape(ui: &mut Ui, id: &str, cx: f32, cy: f32, (lo, hi): (i32, i32)) {
 /// A tile of a grid (Lemon Chorus's, as the original's): a card, a small dial at the left, the caption on a field at
 /// the top right and the value text under it. The whole tile turns the dial.
 fn tile(ui: &mut Ui, id: &str, r: Rect, caption: &str) {
-    skell::plug_panel(ui.c, r);
+    skell::hardware_panel(ui.c, r, ui.face);
     let rad = ((r.h - 14.0) / 2.0).min(17.0);
     let (cx, cy) = (r.x + 8.0 + rad, r.cy());
     let target = Target::Knob(id.into());
     let hr = Rect::span(r.x + 2.0, r.right() - 2.0, r.y + 2.0, r.bottom() - 2.0);
     let st = ui.state(hr, &target);
-    skell::dial(ui.c, cx, cy, rad, 2.8, ui.m.norm(id), false, brand::MAIN, st);
+    skell::dial(ui.c, cx, cy, rad, 2.8, ui.m.norm(id), false, ui.face.accent, st);
     let x = cx + rad + 10.0;
     let band = Rect::span(x, r.right() - 7.0, r.y + 6.0, r.y + 21.0);
     skell::field(ui.c, band, State::NORMAL);

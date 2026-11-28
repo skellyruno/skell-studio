@@ -111,7 +111,7 @@ fn search(ui: &mut Ui, s: &State, keys: bool) {
     let tx = field.x + 31.0;
     let room = field.right() - 30.0 - tx;
     if p.query.is_empty() {
-        ui.c.text_clip(f, tx, ty, room, t.text_faint, "Search plugins");
+        ui.c.text_clip(f, tx, ty, room, t.text_dim, "Search plugins");
         if keys {
             ui.c.fill_rect(Rect::new(tx, ty + 2.0, 1.0, lh - 4.0), t.glyph);
         }
@@ -210,7 +210,7 @@ fn list(ui: &mut Ui, s: &State) {
         let ry = area.y + tops[i] - scroll;
         let h = row.height();
         let (off, shows) = s.motion.borrow().list_row(row);
-        let there = !(ry + h < area.y || ry > area.bottom());
+        let there = ry + h > area.y && ry < area.bottom();
         if !there && !(ry + off + h >= area.y && ry + off <= area.bottom()) {
             continue;
         }
@@ -219,7 +219,9 @@ fn list(ui: &mut Ui, s: &State) {
         let opens = s.motion.borrow().palette_row(showing);
         showing += 1;
         // It takes clicks at its place from the first frame.
-        let hit = there.then_some((i, place));
+        let visible_place = place.intersect(&area);
+        let hit = (there && visible_place.w > 0.0 && visible_place.h > 0.0)
+            .then_some((i, visible_place));
         if shows < 1.0 {
             let l = ui.c.begin_layer(r, false);
             paint_row(ui, s, row, r, hit);

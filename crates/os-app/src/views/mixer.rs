@@ -746,7 +746,7 @@ fn strip(ui: &mut Ui, s: &State, n: u16, left: f32, bottom: f32, f: &FrameInfo, 
         ui.hit(meter, Action::Mix(MHit::Meter(n)), format!("Click to switch VU / peak meter | VU L {:+.1} / R {:+.1}", db[0], db[1]));
     }
     let name = track.and_then(|m| m.name.clone()).unwrap_or_else(|| if n == 0 { "Master".into() } else { format!("Bus {n}") });
-    let name_c = track.and_then(|m| m.color).map(|c| mix(super::rgb(c), ui.t.tx(0xe1e7eb), 0.22)).unwrap_or(if selected || also { ui.t.text } else { ui.t.tx(0xaab2b7) });
+    let name_c = track.and_then(|m| m.color).map(|c| mix(super::rgb(c), ui.t.tx(0xe1e7eb), 0.22)).unwrap_or(if selected || also { ui.t.text } else { ui.t.tx(0xc3cbd0) });
     if bus && !standard {
         let badge = Rect::new(left + 23.0, meter.bottom() + 23.0, width - 46.0, 9.0);
         let accent = tint.unwrap_or(ui.t.tx(0xa6bbc5));
@@ -1466,7 +1466,11 @@ fn channel_controls(ui:&mut Ui,s:&State,n:u16,active:Option<KnobId>,r:Rect) {
                 KnobId::Strip(_,0)=>if v==0.0{"OUT".into()}else{format!("{:.0}Hz",os_dsp::channel_strip::cut_hz(v))},
                 _=>if v==0.0{"OUT".into()}else{format!("{:.0}%",v*100.0)},
             };
-            if row>=50.0 {ui.c.text_center(console_font(ui,s,8),Rect::new(cx-18.0,y+row-12.0,36.0,9.0),ui.t.tx(0xd7d4c6),&text);}
+            if row >= 50.0 {
+                let value_width = if ids.len() == 1 { r.w * 0.54 - 4.0 } else { r.w * 0.46 - 2.0 };
+                let value_rect = Rect::new(cx - value_width / 2.0, y + row - 12.0, value_width, 10.0);
+                fitted_center(ui.c, console_font(ui,s,9), value_rect, ui.t.tx(0xe5e3d9), &text);
+            }
             if active==Some(id) && (row<50. || matches!(id,KnobId::Strip(_,3))) {
                 match id {
                     KnobId::Eq(_,_,k) => {

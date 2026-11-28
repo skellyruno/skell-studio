@@ -387,16 +387,18 @@ impl Extension for BeatEditorExtension {
                     if active || editing { text } else { muted }, &tiles.short_names[source]);
             }
         }
-        // Dense LYNX-style grids truncate 70px names. Hover shows the full
-        // cached title in the unused bank-header area, with no allocations on
-        // stable repaints or need to change 72-slot geometry.
-        if let Some((kind, index)) = ui.hovered {
+        // Keep the current slot name visible in each bank, even when the pointer
+        // is over another control. A hovered slot temporarily takes that header.
+        for kind in 0..2 {
             let row_y = if kind == 0 { 139.0 } else { 364.0 };
             let label_x = if kind == 0 { 139.0 } else { 156.0 };
             let color = if kind == 0 { time_color } else { volume_color };
-            let label = &tiles.display_names[kind * 36 + index];
-            c.text_clip(Font::new(10).bold(), label_x, row_y, 304.0 - label_x,
-                color, label);
+            let index = ui.hovered.filter(|&(k, _)| k == kind).map(|(_, i)| i)
+                .unwrap_or_else(|| self.params.v(kind).clamp(0, 35) as usize);
+            let name = &tiles.display_names[kind * 36 + index];
+            let font = Font::new(10).bold();
+            let label = view::fitted(c, font, name, 304.0 - label_x);
+            c.text_clip(font, label_x, row_y, 304.0 - label_x, color, &label);
         }
         // Time and Volume tabs, independent of the slot grids.
         for (kind, x) in [(0, 415.0), (1, 526.0)] {

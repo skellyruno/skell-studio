@@ -908,7 +908,7 @@ fn velocity_panel(ui: &mut Ui, s: &State, l: &Layout, g: &Geom, notes: &[Note], 
         i += 1;
     }
     columns(ui, s, g, p, &bands, bar_line(t));
-    ui.c.text(Font::new(16), p.x + 7.0, p.y + 2.0, t.text_faint.shade(-0.35), lane.name());
+    ui.c.text(Font::new(16), p.x + 7.0, p.y + 2.0, t.text_dim, lane.name());
 
     if lane.is_channel() {
         control_bars(ui, s, g, p, lane, ch);

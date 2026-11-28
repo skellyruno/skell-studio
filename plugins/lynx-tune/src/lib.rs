@@ -36,14 +36,14 @@ const SETTINGS: [Setting; 8] = [
 ];
 
 const CONTROLS: [Control; 8] = [
-    Control::KnobWithValue { id: "key", cx: 72.0, cy: 126.0, r: 23.0, caption: "KEY", bipolar: false, width: 128.0 },
-    Control::KnobWithValue { id: "scale", cx: 208.0, cy: 126.0, r: 23.0, caption: "SCALE", bipolar: false, width: 128.0 },
-    Control::KnobWithValue { id: "retune", cx: 344.0, cy: 126.0, r: 23.0, caption: "RETUNE", bipolar: false, width: 128.0 },
-    Control::KnobWithValue { id: "humanize", cx: 480.0, cy: 126.0, r: 23.0, caption: "HUMANIZE", bipolar: false, width: 128.0 },
-    Control::KnobWithValue { id: "formant_shift", cx: 616.0, cy: 126.0, r: 23.0, caption: "FORMANT", bipolar: true, width: 128.0 },
-    Control::KnobWithValue { id: "transpose", cx: 752.0, cy: 126.0, r: 23.0, caption: "TRANSPOSE", bipolar: true, width: 128.0 },
-    Control::KnobWithValue { id: "mix", cx: 888.0, cy: 126.0, r: 23.0, caption: "MIX", bipolar: false, width: 128.0 },
-    Control::KnobWithValue { id: "range", cx: 1024.0, cy: 126.0, r: 23.0, caption: "RANGE", bipolar: false, width: 128.0 },
+    Control::KnobWithValue { id: "key", cx: 72.0, cy: 103.0, r: 27.0, caption: "KEY", bipolar: false, width: 128.0 },
+    Control::KnobWithValue { id: "scale", cx: 208.0, cy: 103.0, r: 27.0, caption: "SCALE", bipolar: false, width: 128.0 },
+    Control::KnobWithValue { id: "retune", cx: 344.0, cy: 103.0, r: 27.0, caption: "RETUNE", bipolar: false, width: 128.0 },
+    Control::KnobWithValue { id: "humanize", cx: 480.0, cy: 103.0, r: 27.0, caption: "HUMANIZE", bipolar: false, width: 128.0 },
+    Control::KnobWithValue { id: "formant_shift", cx: 616.0, cy: 103.0, r: 27.0, caption: "FORMANT", bipolar: true, width: 128.0 },
+    Control::KnobWithValue { id: "transpose", cx: 752.0, cy: 103.0, r: 27.0, caption: "TRANSPOSE", bipolar: true, width: 128.0 },
+    Control::KnobWithValue { id: "mix", cx: 888.0, cy: 103.0, r: 27.0, caption: "MIX", bipolar: false, width: 128.0 },
+    Control::KnobWithValue { id: "range", cx: 1024.0, cy: 103.0, r: 27.0, caption: "RANGE", bipolar: false, width: 128.0 },
 ];
 
 fn text(k: usize, raw: i32) -> String {
@@ -143,13 +143,13 @@ pub const SPEC: &Spec = &Spec {
     tail: &[],
     blank: None,
     locate: None,
-    size: (1100, 300),
-    cards: &[Card { x0: 8.0, x1: 1092.0, y0: 22.0, y1: 195.0, heading: "PITCH CORRECTION" }],
+    size: (1100, 240),
+    cards: &[Card { x0: 8.0, x1: 1092.0, y0: 22.0, y1: 180.0, heading: "PITCH CORRECTION" }],
     controls: &CONTROLS,
     display: None,
-    mark: Mark { x: 1088.0, y: 286.0, anchor: 1.0, stacked: false },
+    mark: Mark { x: 1088.0, y: 226.0, anchor: 1.0, stacked: false },
     hint: None,
-    labels: &[(550.0, 220.0, "MIDI INPUT: ALL CHANNELS  ·  MIDI NOTES BECOME THE TARGET SCALE")],
+    labels: &[(550.0, 191.0, "MIDI INPUT: ALL CHANNELS  ·  HELD NOTES SET THE TARGET SCALE")],
     text,
     parse,
     sound,

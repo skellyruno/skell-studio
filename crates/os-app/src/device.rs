@@ -1129,7 +1129,7 @@ mod tests {
         let mut reader = input_reader(0);
         let mut out = [0.0; 64];
         ring.open(1, 64);
-        ring.push(512, |_, _| 0.75);
+        for _ in 0..8 { ring.push(64, |_, _| 0.75); }
         reader.read_from(&ring, &mut out);
         assert!(out.iter().all(|&v| v == 0.75));
 
@@ -1139,7 +1139,9 @@ mod tests {
         ring.push(64, |_, _| -0.5);
         reader.read_from(&ring, &mut out);
         assert!(out.iter().all(|&v| v == 0.0), "must prime the new stream");
-        ring.push(256, |c, _| if c == 0 { -0.5 } else { 0.25 });
+        for _ in 0..4 {
+            ring.push(64, |c, _| if c == 0 { -0.5 } else { 0.25 });
+        }
         reader.read_from(&ring, &mut out);
         assert!(out.chunks_exact(2).all(|v| v == [-0.5, 0.25]));
         ring.open(0, 0);

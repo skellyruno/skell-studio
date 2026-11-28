@@ -382,7 +382,7 @@ pub mod plug {
     /// Captions and glyphs of controls that are greyed out (not available yet).
     pub const OFF: Color = Color::rgb(0x5f5f5f);
     /// The large plugin name in wordmarks.
-    pub const WORDMARK: Color = Color::rgb(0x6b6b6b);
+    pub const WORDMARK: Color = Color::rgb(0x929292);
     /// Page strip (standalone editors): background and its bottom line.
     pub const STRIP: Color = Color::rgb(0x252525);
     pub const STRIP_LINE: Color = Color::rgb(0x1c1c1c);

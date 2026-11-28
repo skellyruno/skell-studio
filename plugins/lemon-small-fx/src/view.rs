@@ -139,7 +139,8 @@ pub fn paint(spec: &Spec, c: &mut Canvas, t: &Palette, m: &dyn Model, st: &ViewS
                 let font = Font::new(11).bold();
                 let text = fitted(ui.c, font, &text, width - 8.0);
                 let h = ui.c.line_height(font);
-                let area = Rect::new(cx - width / 2.0, cy + r + 20.0, width, h + 2.0);
+                let area = Rect::new(cx - width / 2.0, cy + r + 19.0, width, h + 4.0);
+                ui.c.fill_rrect(area.inset(1.0), 3.0, plug::WELL);
                 ui.c.text_center(font, area, ink, &text);
             }
             Control::Choice { id, x, top, names } => {

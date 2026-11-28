@@ -74,7 +74,7 @@ fn clip_controls(ui: &mut Ui, s: &State, strip: Rect) {
     }
     let Some(kind) = s.playlist.controls.shown else {
         let label = if add { Rect::new(strip.x, strip.y, strip.w - 25., strip.h) } else { strip };
-        ui.c.text_center(Font::new(11), label, ui.t.text_faint, "TRACKS");
+        ui.c.text_center(Font::new(11).bold(), label, ui.t.text_dim, "TRACKS");
         return;
     };
     for (i, (k, hint)) in [(PickKind::Audio, "Audio clip controls"), (PickKind::Automation, "Automation editing controls"), (PickKind::Pattern, "Pattern note colors")].into_iter().enumerate() {

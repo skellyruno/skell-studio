@@ -34,14 +34,14 @@ const SETTINGS: [Setting; 8] = [
 ];
 
 const CONTROLS: [Control; 8] = [
-    Control::KnobWithValue { id: "threshold", cx: 68.0, cy: 150.0, r: 23.0, caption: "THRESHOLD", bipolar: false, width: 98.0 },
-    Control::KnobWithValue { id: "ratio", cx: 174.0, cy: 150.0, r: 23.0, caption: "RATIO", bipolar: false, width: 98.0 },
-    Control::KnobWithValue { id: "gain", cx: 280.0, cy: 150.0, r: 23.0, caption: "GAIN", bipolar: true, width: 98.0 },
-    Control::KnobWithValue { id: "attack", cx: 386.0, cy: 150.0, r: 23.0, caption: "ATTACK", bipolar: false, width: 98.0 },
-    Control::KnobWithValue { id: "release", cx: 492.0, cy: 150.0, r: 23.0, caption: "RELEASE", bipolar: false, width: 98.0 },
+    Control::KnobWithValue { id: "threshold", cx: 68.0, cy: 116.0, r: 25.0, caption: "THRESHOLD", bipolar: false, width: 98.0 },
+    Control::KnobWithValue { id: "ratio", cx: 174.0, cy: 116.0, r: 25.0, caption: "RATIO", bipolar: false, width: 98.0 },
+    Control::KnobWithValue { id: "gain", cx: 280.0, cy: 116.0, r: 25.0, caption: "GAIN", bipolar: true, width: 98.0 },
+    Control::KnobWithValue { id: "attack", cx: 386.0, cy: 116.0, r: 25.0, caption: "ATTACK", bipolar: false, width: 98.0 },
+    Control::KnobWithValue { id: "release", cx: 492.0, cy: 116.0, r: 25.0, caption: "RELEASE", bipolar: false, width: 98.0 },
     Control::Choice { id: "type", x: 570.0, top: 76.0, names: TYPES },
     Control::Choice { id: "lookahead", x: 684.0, top: 76.0, names: LOOKAHEAD },
-    Control::Choice { id: "sidechain", x: 684.0, top: 132.0, names: SIDECHAIN },
+    Control::Choice { id: "sidechain", x: 684.0, top: 139.0, names: SIDECHAIN },
 ];
 
 fn text(k: usize, raw: i32) -> String {
@@ -236,12 +236,16 @@ pub const SPEC: &Spec = &Spec {
     blank: None,
     locate: None,
     size: (780, 300),
-    cards: &[Card { x0: 8.0, x1: 772.0, y0: 22.0, y1: 226.0, heading: "DYNAMICS" }],
+    cards: &[
+        Card { x0: 8.0, x1: 545.0, y0: 22.0, y1: 226.0, heading: "DYNAMICS" },
+        Card { x0: 553.0, x1: 672.0, y0: 22.0, y1: 226.0, heading: "KNEE" },
+        Card { x0: 680.0, x1: 772.0, y0: 22.0, y1: 226.0, heading: "ROUTING" },
+    ],
     controls: &CONTROLS,
     display: None,
     mark: Mark { x: 768.0, y: 276.0, anchor: 1.0, stacked: false },
     hint: Some(os_ui::Rect::new(12.0, 244.0, 450.0, 18.0)),
-    labels: &[],
+    labels: &[(726.0, 53.0, "LOOKAHEAD"), (726.0, 116.0, "SIDECHAIN")],
     text,
     parse,
     sound,

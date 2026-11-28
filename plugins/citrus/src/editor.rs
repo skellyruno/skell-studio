@@ -2269,7 +2269,9 @@ mod tests {
             pm.save_png(std::path::Path::new(&dir).join(format!("{name}.png"))).unwrap();
         };
         let mut l = logic();
-        save(&mut l, "citrus_default", 1.0);
+        for (scale, name) in [(1.0, "citrus_default"), (1.25, "citrus_default_125pct"), (1.5, "citrus_default_150pct"), (2.0, "citrus_default_x2")] {
+            save(&mut l, name, scale);
+        }
         let deep = r"C:\Program Files\Image-Line\FL Studio 2026\Data\Patches\Plugin presets\Generators\Sytrus\Bass\Deep.fst";
         if let Some(fl) = std::fs::read(deep).ok().and_then(|b| crate::preset::state_from_fst(&b)) {
             l.params.set_state(fl);

@@ -77,10 +77,30 @@ jobs:
         run: cargo test --locked -p os-flp --lib
 
       - name: Render stock effects at native, 125, 150 and 200 percent scale
+        if: ${{ !cancelled() }}
         shell: pwsh
         run: |
           $env:SMALLFX_PNG = Join-Path $env:GITHUB_WORKSPACE "target/skell-plugin-shots"
           cargo test --locked -p lemon-small-fx render_editor -- --ignored --nocapture
+          if ($LASTEXITCODE -ne 0) { throw "Stock editor capture failed" }
+
+      - name: Render bespoke instrument and effect editors
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $shots = Join-Path $env:GITHUB_WORKSPACE "target/skell-plugin-shots"
+          New-Item -ItemType Directory -Force -Path $shots | Out-Null
+          foreach ($key in @("CITRUS_PNG", "PULP_PNG", "TESLA_PNG", "DROP_PNG", "SLICER_PNG", "DELAY_PNG", "REVERB_PNG", "PRESS_PNG", "LIMITER_PNG", "OS_SHOT_DIR")) {
+            Set-Item -Path "Env:$key" -Value $shots
+          }
+          cargo test --locked -p citrus -p pulp-filter -p tesla -p lemon-drop -p lemon-slicer -p lemon-delay -p lemon-reverb -p press render_editor -- --ignored --nocapture
+          if ($LASTEXITCODE -ne 0) { throw "Bespoke editor capture failed" }
+          cargo test --locked -p smith editor_shots -- --ignored --nocapture
+          if ($LASTEXITCODE -ne 0) { throw "Smith editor capture failed" }
+          cargo test --locked -p lemon-limiter render_pages -- --ignored --nocapture
+          if ($LASTEXITCODE -ne 0) { throw "Limiter editor capture failed" }
+          cargo test --locked -p lemon-drum-sampler render_editor -- --nocapture
+          if ($LASTEXITCODE -ne 0) { throw "Drum sampler editor capture failed" }
 
       - name: Upload native Skell plugin editor captures
         if: always()

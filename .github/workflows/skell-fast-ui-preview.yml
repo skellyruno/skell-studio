@@ -71,6 +71,13 @@ jobs:
       - name: Run playlist track-label fit regression
         shell: pwsh
         run: cargo test --locked -p os-app --bin skell-studio track_label_font_tests -- --nocapture
+      - name: Validate animation timing, damping and suspended-window recovery
+        shell: pwsh
+        run: |
+          cargo test --locked -p os-app --bin skell-studio anim::tests -- --nocapture
+          if ($LASTEXITCODE -ne 0) { throw "Animation timing regression" }
+          cargo test --locked -p os-app --bin skell-studio motion::tests -- --nocapture
+          if ($LASTEXITCODE -ne 0) { throw "Animation interaction regression" }
       - name: Check Windows executable header
         shell: pwsh
         run: |

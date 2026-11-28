@@ -484,8 +484,8 @@ pub fn hardware_identity(word: &str) -> HardwareFace {
         "PULP" => (0xd8e6a0, 0x292d20, 0x3b452b, 4),
         "SMITH" => (0xc8b9f0, 0x27243a, 0x39324c, 2),
         "TESLA" => (0xa0d8fb, 0x202b3c, 0x2d4054, 5),
-        "COMPRESSOR" => (0xf6bdad, 0x352928, 0x493735, 1),
-        "TUNE" => (0xa6f0d4, 0x1d3027, 0x2c4738, 2),
+        "COMPRESSOR" => (0xf6bdad, 0x242325, 0x373439, 1),
+        "TUNE" => (0xa6f0d4, 0x1b292a, 0x283c3b, 2),
         "BEAT" => (0xb8e1a5, 0x202a2c, 0x344044, 4),
         _ => return HardwareFace { accent: brand::MAIN, background: plug::BG, panel: plug::PANEL, trim: 0 },
     };

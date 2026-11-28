@@ -202,7 +202,7 @@ fn heading(ui: &mut Ui, x0: f32, x1: f32, y: f32, s: &str) {
     let lh = ui.c.line_height(HEADING);
     let w = skell::spaced_width(ui.c, HEADING, s, 2.0);
     let tx = ((x0 + x1 + 1.0) / 2.0 - w / 2.0).round();
-    skell::spaced(ui.c, HEADING, tx, (y - lh / 2.0).round(), plug::DIM, s, 2.0);
+    skell::spaced(ui.c, HEADING, tx, (y - lh / 2.0).round(), brand::TEXT.mix(ui.face.accent, 0.18), s, 2.0);
     // Whether the card has room for the rule goes by the text's width at 1x (text widths differ a little with the
     // scale), so the rule is there at every scale or at none.
     let old = ui.c.rescale(1.0);
@@ -225,7 +225,13 @@ fn knob(ui: &mut Ui, id: &str, cx: f32, cy: f32, r: f32, cap: &str, bipolar: boo
         let text = ui.m.text(id);
         ui.c.text_center(LABEL, Rect::new(cx - 50.0, cy + r + 6.0, 100.0, lh), ui.face.accent, &text);
     } else {
-        inst::caption(ui.c, ui.t, cx, cy + r + 7.0, cap, false);
+        if matches!(ui.word, "COMPRESSOR" | "TUNE") {
+            let area = Rect::new(cx - 49.0, cy + r + 6.0, 98.0, ui.c.line_height(LABEL));
+            let label = fitted(ui.c, LABEL, cap, area.w - 4.0);
+            ui.c.text_center(LABEL, area, brand::TEXT, &label);
+        } else {
+            inst::caption(ui.c, ui.t, cx, cy + r + 7.0, cap, false);
+        }
     }
     ui.hit(hr, target);
 }

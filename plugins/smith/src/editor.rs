@@ -1772,8 +1772,10 @@ mod tests {
         let mut l = logic();
         // 2x to look at, 1x to lay over the spec's form px.
         let shot = |l: &mut Logic, name: &str| {
-            for (k, s) in [(2, "2x"), (1, "1x")] {
-                let mut c = os_ui::Canvas::new(view::W * k, l.height() * k, k as f32).unwrap();
+            for (scale, s) in [(2.0f32, "2x"), (1.5, "150pct"), (1.25, "125pct"), (1.0, "1x")] {
+                let w = (view::W as f32 * scale).ceil() as u32;
+                let h = (l.height() as f32 * scale).ceil() as u32;
+                let mut c = os_ui::Canvas::new(w, h, scale).unwrap();
                 l.paint(&mut c);
                 c.pixmap.save_png(dir.join(format!("{name}-{s}.png"))).unwrap();
             }

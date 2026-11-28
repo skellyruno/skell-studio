@@ -160,7 +160,7 @@ impl LemonLimiter {
 }
 
 impl Plugin for LemonLimiter {
-    const NAME: &'static str = "ML Limiter";
+    const NAME: &'static str = "Skelly Limiter";
     const VENDOR: &'static str = "Skelly Audio";
     const URL: &'static str = "";
     const EMAIL: &'static str = "";

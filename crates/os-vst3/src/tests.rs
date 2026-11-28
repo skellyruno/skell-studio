@@ -102,7 +102,7 @@ fn lists_instrument_and_effect_classes() {
 /// and VST3 preset container. This is host integration coverage, not a full FL Studio application project test.
 #[test]
 fn hosts_skell_plugins_and_roundtrips_component_state_through_host_wrapper() {
-    for name in ["ML EQ", "Skell Beat", "Skell Tune"] {
+    for name in ["Skelly EQ", "Skelly Beat", "Skelly Tune"] {
         let m = module(name).unwrap_or_else(|| panic!("{name}.vst3 must be bundled before host round-trip tests"));
         let d = m.plugins().iter().find(|plugin| plugin.name == name)
             .unwrap_or_else(|| panic!("VST3 factory must expose {name}")).clone();
@@ -114,7 +114,7 @@ fn hosts_skell_plugins_and_roundtrips_component_state_through_host_wrapper() {
         // pluginval's "Plugin info" section can query before VST3 activation.
         // Verify *actual active host* delay compensation instead of treating a
         // pre-activation latency=0 as the DSP's steady-state latency.
-        if name == "Skell Beat" {
+        if name == "Skelly Beat" {
             assert_eq!(first.latency(), 15,
                 "active Skell Beat VST3 must report LYNX's 15-sample latency for host PDC");
         }
@@ -158,8 +158,8 @@ fn hosts_skell_plugins_and_roundtrips_component_state_through_host_wrapper() {
 #[test]
 fn priority_vst3_plugins_process_and_restore_at_three_sample_rates() {
     for name in [
-        "Skell Beat", "Skell Compressor", "Skell Tune", "ML Limiter",
-        "ML Delay", "ML Reverb", "ML EQ", "ML Hall", "ML Press",
+        "Skelly Beat", "Skelly Compressor", "Skelly Tune", "Skelly Limiter",
+        "Skelly Delay", "Skelly Reverb", "Skelly EQ", "Skelly Hall", "Skelly Press",
     ] {
         let module = module(name).unwrap_or_else(|| panic!("{name}.vst3 must be bundled"));
         let desc = module.plugins().iter().find(|plugin| plugin.name == name)
@@ -171,7 +171,7 @@ fn priority_vst3_plugins_process_and_restore_at_three_sample_rates() {
                 .unwrap_or_else(|error| panic!("{name}: {rate} Hz: {error}"));
             let mut first = first_shared.lock().unwrap();
             assert!(first.activate(rate), "{name}: cannot activate at {rate} Hz");
-            if name == "Skell Beat" {
+            if name == "Skelly Beat" {
                 assert_eq!(first.latency(), 15, "{name}: wrong latency at {rate} Hz");
             }
             for frames in [17usize, 64, 257, 1024] {

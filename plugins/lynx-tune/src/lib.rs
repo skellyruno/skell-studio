@@ -133,7 +133,7 @@ impl Drop for TuneSound {
 fn sound(rate: u32, values: &[i32]) -> Box<dyn Sound> { Box::new(TuneSound::new(rate, values)) }
 
 pub const SPEC: &Spec = &Spec {
-    name: "Skell Tune",
+    name: "Skelly Tune",
     word: "TUNE",
     about: "Real-time vocal pitch correction with YIN pitch tracking and TD-PSOLA formant-aware shifting",
     settings: &SETTINGS,
@@ -159,7 +159,7 @@ pub const SPEC: &Spec = &Spec {
 pub struct TuneKind;
 impl Kind for TuneKind {
     const MIDI_INPUT: MidiConfig = MidiConfig::Basic;
-    const VENDOR: &'static str = "Skell Audio";
+    const VENDOR: &'static str = "Skelly Audio";
     const SPEC: &'static Spec = SPEC;
     const CLAP_ID: &'static str = "com.skellstudio.skell-tune";
     const CLAP_DESCRIPTION: &'static str = "Real-time pitch correction powered by the LYNX YIN and TD-PSOLA engine";

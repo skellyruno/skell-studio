@@ -663,17 +663,17 @@ fn waveform(ui: &mut Ui, sv: &SampleView) {
         ui.c.fill_rect(Rect::new(area.x, gy, area.w, 1.0), plug::GRID);
     }
     ui.c.pop_clip();
-    // Wordmark: the lemon mark and "ML" in lemon, "SAMPLER" in a light grey.
+    // Wordmark: the lemon mark and "SKELLY" in lemon, "SAMPLER" in a light grey.
     let (big, small) = (Font::condensed(22, 0).bold(), Font::condensed(10, 0).bold());
     let wb = lemon::spaced_width(ui.c, big, "SAMPLER", 2.0);
-    let ws = lemon::spaced_width(ui.c, small, "ML", 2.5);
+    let ws = lemon::spaced_width(ui.c, small, "SKELLY", 2.5);
     let lh_b = ui.c.line_height(big);
     let lh_s = ui.c.line_height(small);
     let wy = y(328.0) + 15.0;
     let bx = 547.0 - wb;
     lemon::spaced(ui.c, big, bx, (wy - lh_b / 2.0).round(), Color::rgb(0xffffff).with_alpha(82), "SAMPLER", 2.0);
     let sx = bx - 8.0 - ws;
-    lemon::spaced(ui.c, small, sx, (wy - lh_s / 2.0).round() + 1.0, brand::MAIN, "ML", 2.5);
+    lemon::spaced(ui.c, small, sx, (wy - lh_s / 2.0).round() + 1.0, brand::MAIN, "SKELLY", 2.5);
     lemon::lemon_mark(ui.c, sx - 8.0, wy, 4.0, brand::MAIN);
     // Overview bar: an outlined strip with arrows at both ends and the visible range as a lighter thumb.
     let ov = overview_track();

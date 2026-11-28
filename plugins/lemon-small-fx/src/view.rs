@@ -353,7 +353,7 @@ pub fn fitted(c: &mut Canvas, f: Font, s: &str, max_w: f32) -> String {
 /// capitals, or LEMON over the name (`stacked`), placed by the spec's [`Mark`]; returns where it is.
 fn logo(ui: &mut Ui, spec: &Spec) -> Rect {
     let Mark { x, y, anchor, stacked } = spec.mark;
-    const BRAND_TAG: &str = "SKELL";
+    const BRAND_TAG: &str = "SKELLY";
     let ws = skell::spaced_width(ui.c, MARK_SMALL, BRAND_TAG, 2.0);
     let (lh_b, lh_s) = (ui.c.line_height(MARK_BIG), ui.c.line_height(MARK_SMALL));
     if stacked {

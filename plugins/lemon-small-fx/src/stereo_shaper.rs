@@ -80,9 +80,9 @@ const CONTROLS: [Control; 7] = [
 ];
 
 pub const SPEC: &Spec = &Spec {
-    name: "ML Stereo Shaper",
+    name: "Skelly Stereo Shaper",
     word: "STEREO SHAPER",
-    about: "AQUILA's stereo shaper",
+    about: "Skelly Audio's stereo shaper",
     settings: &SETTINGS,
     version: Some(dsp::VERSION),
     any_version: true,
@@ -210,7 +210,7 @@ pub struct StereoShaperKind;
 impl Kind for StereoShaperKind {
     const SPEC: &'static Spec = SPEC;
     const CLAP_ID: &'static str = "org.openstudio.lemon-stereo-shaper";
-    const CLAP_DESCRIPTION: &'static str = "AQUILA's stereo shaper";
+    const CLAP_DESCRIPTION: &'static str = "Skelly Audio's stereo shaper";
     const CLAP_FEATURES: &'static [ClapFeature] = &[ClapFeature::AudioEffect, ClapFeature::Utility, ClapFeature::Mixing, ClapFeature::Stereo];
     const VST3_CLASS_ID: [u8; 16] = *b"LemonStudioStShp";
     const VST3_SUBCATEGORIES: &'static [Vst3SubCategory] = &[Vst3SubCategory::Fx, Vst3SubCategory::Spatial];

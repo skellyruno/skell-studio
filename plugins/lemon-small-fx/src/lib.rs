@@ -222,7 +222,7 @@ pub trait Kind: 'static + Send + Sync {
     /// MIDI input is opt-in; normal effects keep their existing ports unchanged.
     const MIDI_INPUT: MidiConfig = MidiConfig::None;
     /// Host-visible vendor; existing effects keep their current AQUILA identity unless overridden.
-    const VENDOR: &'static str = "AQUILA";
+    const VENDOR: &'static str = "Skelly Audio";
     /// Host audio layout. The default is the existing stereo in/out layout.
     const AUDIO_IO_LAYOUTS: &'static [AudioIOLayout] = &[
         AudioIOLayout {
@@ -475,7 +475,7 @@ mod tests {
                     assert_eq!((s.text)(k, back), t, "{} {} {v}", s.name, set.id);
                 }
             }
-            assert!(s.name.starts_with("Lemon "));
+            assert!(s.name.starts_with("Skelly "));
         }
         let ids = [
             <hall::LemonHall as ClapPlugin>::CLAP_ID,
@@ -511,7 +511,7 @@ mod tests {
                 assert_ne!(classes[i], classes[j]);
             }
         }
-        assert_eq!(<balance::LemonBalance as Plugin>::NAME, "ML Balance");
+        assert_eq!(<balance::LemonBalance as Plugin>::NAME, "Skelly Balance");
     }
 
     /// The older pages' cards (their ranges end before the last number): 6 px apart, 8 px from the editor's sides and

@@ -297,16 +297,16 @@ pub fn paint(c: &mut Canvas, m: &Model, st: &ViewState, hint: &str) -> Vec<Hit> 
 // ---------------------------------------------------------------------------------------------------------------
 // Widgets
 
-/// The lemon mark and "SMITH" in the wordmark's grey condensed caps on the line `cy`: `anchor` 0 starts at `x`, .5
+/// The lemon mark and "SKELLY SMITH" in the wordmark's grey condensed caps on the line `cy`: `anchor` 0 starts at `x`, .5
 /// centres on it, 1 ends at it.
 fn emblem(ui: &mut Ui, x: f32, cy: f32, anchor: f32, f: Font, s: f32) -> Rect {
-    let wn = lemon::spaced_width(ui.c, f, "SMITH", 3.0);
+    let wn = lemon::spaced_width(ui.c, f, "SKELLY SMITH", 3.0);
     let (wl, gap) = (2.2 * s, (s * 1.3).round());
     let w = wl + gap + wn;
     let x = (x - w * anchor).round();
     let lh = ui.c.line_height(f);
     lemon::lemon_mark(ui.c, x + wl / 2.0, cy, s, brand::MAIN);
-    lemon::spaced(ui.c, f, x + wl + gap, (cy - lh / 2.0).round(), plug::WORDMARK, "SMITH", 3.0);
+    lemon::spaced(ui.c, f, x + wl + gap, (cy - lh / 2.0).round(), plug::WORDMARK, "SKELLY SMITH", 3.0);
     Rect::new(x, cy - lh / 2.0, w, lh)
 }
 
@@ -1125,7 +1125,7 @@ fn info(ui: &mut Ui) {
     let mid = emblem(ui, w / 2.0, h / 2.0 - 45.0, 0.5, Font::condensed(32, 0).bold(), 9.0);
     let v = format!("Version {}", ui.m.version);
     ui.c.text_center(LABEL, Rect::new(0.0, mid.bottom() + 8.0, w, 16.0), DIM, &v);
-    ui.c.text_center(LABEL, Rect::new(0.0, mid.bottom() + 26.0, w, 16.0), DIM, "AQUILA's additive synthesizer");
+    ui.c.text_center(LABEL, Rect::new(0.0, mid.bottom() + 26.0, w, 16.0), DIM, "Skelly Audio's additive synthesizer");
     ui.c.text_center(SMALL, Rect::new(0.0, h - 30.0, w, 16.0), FAINT, "Click to return");
     ui.hit(Rect::new(0.0, 0.0, w, h), Target::Cover);
 }

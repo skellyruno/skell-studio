@@ -77,7 +77,7 @@ impl LemonReverb {
 }
 
 impl Plugin for LemonReverb {
-    const NAME: &'static str = "ML Reverb";
+    const NAME: &'static str = "Skelly Reverb";
     const VENDOR: &'static str = "Skelly Audio";
     const URL: &'static str = "";
     const EMAIL: &'static str = "";

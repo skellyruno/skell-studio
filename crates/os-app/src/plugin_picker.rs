@@ -31,7 +31,7 @@ fn entries(s:&State,effect:bool)->Vec<&Entry>{
     let mut rows:Vec<_>=list.iter().filter(|e| {
         if v.filter == 3 && !e.favorite { return false; }
         if words.is_empty() { return true; }
-        let text = format!("{} {} {} {}",e.label,e.vendor,e.category,crate::plugin_db::format_label(e.format)).to_lowercase();
+        let text = format!("{} {} {} {} {}",e.label,e.name,e.vendor,e.category,crate::plugin_db::format_label(e.format)).to_lowercase();
         words.iter().all(|word| text.contains(word))
     }).collect();
     rows.sort_by_cached_key(|e| (match v.sort {1=>e.vendor.to_lowercase(),2=>e.category.to_lowercase(),_=>String::new()},e.label.to_lowercase()));

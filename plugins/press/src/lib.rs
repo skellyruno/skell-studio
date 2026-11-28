@@ -176,8 +176,8 @@ impl Press {
 }
 
 impl Plugin for Press {
-    const NAME: &'static str = "ML Press";
-    const VENDOR: &'static str = "AQUILA";
+    const NAME: &'static str = "Skelly Press";
+    const VENDOR: &'static str = "Skelly Audio";
     const URL: &'static str = "";
     const EMAIL: &'static str = "";
     const VERSION: &'static str = env!("CARGO_PKG_VERSION");
@@ -233,7 +233,7 @@ impl Plugin for Press {
 
 impl ClapPlugin for Press {
     const CLAP_ID: &'static str = "org.openstudio.press";
-    const CLAP_DESCRIPTION: Option<&'static str> = Some("AQUILA's multiband maximiser");
+    const CLAP_DESCRIPTION: Option<&'static str> = Some("Skelly Audio's multiband maximiser");
     const CLAP_MANUAL_URL: Option<&'static str> = None;
     const CLAP_SUPPORT_URL: Option<&'static str> = None;
     const CLAP_FEATURES: &'static [ClapFeature] = &[ClapFeature::AudioEffect, ClapFeature::Compressor, ClapFeature::Limiter, ClapFeature::Stereo];

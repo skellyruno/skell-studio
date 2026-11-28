@@ -85,7 +85,8 @@ juce_add_plugin(oXygen
     PLUGIN_MANUFACTURER_CODE "Lemn"
     PLUGIN_CODE "LmMa"
     FORMATS VST3
-    PRODUCT_NAME "ML Master Assistant"
+    PRODUCT_NAME "ML Master Assistant" # Stable embedded bundle filename; keep old project paths.
+    PLUGIN_NAME "Skelly Master Assistant"
 
 )
 

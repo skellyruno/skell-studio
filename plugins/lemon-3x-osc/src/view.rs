@@ -499,7 +499,7 @@ fn wordmark(c: &mut Canvas, right: f32, top: f32) {
     let (big, small) = (Font::condensed(38, 16).bold(), Font::condensed(11, 0));
     let x0 = right - lemon::spaced_width(c, big, "TRIO", 3.0);
     lemon::lemon_mark(c, x0 + 6.0, top + 6.0, 4.5, brand::MAIN);
-    lemon::spaced(c, small, x0 + 13.0, top, brand::MAIN, "ML", 3.0);
+    lemon::spaced(c, small, x0 + 13.0, top, brand::MAIN, "SKELLY", 1.5);
     lemon::spaced(c, big, x0, top + 5.0, plug::WORDMARK, "TRIO", 3.0);
 }
 

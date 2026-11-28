@@ -226,7 +226,7 @@ impl LemonEq {
 }
 
 impl Plugin for LemonEq {
-    const NAME: &'static str = "ML EQ";
+    const NAME: &'static str = "Skelly EQ";
     const VENDOR: &'static str = "Skelly Audio";
     const URL: &'static str = "";
     const EMAIL: &'static str = "";

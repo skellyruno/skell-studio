@@ -172,7 +172,7 @@ fn format_text(e: &Entry) -> &'static str {
 /// (only another field holds it).
 fn rank(e: &Entry, effect: bool, q: &str, words: &[&str]) -> Option<u8> {
     let label = e.label.to_lowercase();
-    let fields = [label.as_str(), &e.vendor.to_lowercase(), &category_text(e, effect).to_lowercase(), format_text(e)];
+    let fields = [label.as_str(), &e.name.to_lowercase(), &e.vendor.to_lowercase(), &category_text(e, effect).to_lowercase(), format_text(e)];
     if !words.iter().all(|w| fields.iter().any(|f| f.contains(w))) {
         return None;
     }

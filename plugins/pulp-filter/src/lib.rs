@@ -194,8 +194,8 @@ impl PulpFilter {
 }
 
 impl Plugin for PulpFilter {
-    const NAME: &'static str = "ML Pulp Filter";
-    const VENDOR: &'static str = "AQUILA";
+    const NAME: &'static str = "Skelly Pulp Filter";
+    const VENDOR: &'static str = "Skelly Audio";
     const URL: &'static str = "";
     const EMAIL: &'static str = "";
     const VERSION: &'static str = env!("CARGO_PKG_VERSION");
@@ -251,7 +251,7 @@ impl Plugin for PulpFilter {
 
 impl ClapPlugin for PulpFilter {
     const CLAP_ID: &'static str = "org.openstudio.pulp-filter";
-    const CLAP_DESCRIPTION: Option<&'static str> = Some("AQUILA's pattern-controlled multi-filter");
+    const CLAP_DESCRIPTION: Option<&'static str> = Some("Skelly Audio's pattern-controlled multi-filter");
     const CLAP_MANUAL_URL: Option<&'static str> = None;
     const CLAP_SUPPORT_URL: Option<&'static str> = None;
     const CLAP_FEATURES: &'static [ClapFeature] = &[ClapFeature::AudioEffect, ClapFeature::Filter, ClapFeature::Stereo];

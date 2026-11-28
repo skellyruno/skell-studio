@@ -537,8 +537,8 @@ impl Tesla {
 }
 
 impl Plugin for Tesla {
-    const NAME: &'static str = "ML Tesla";
-    const VENDOR: &'static str = "AQUILA";
+    const NAME: &'static str = "Skelly Tesla";
+    const VENDOR: &'static str = "Skelly Audio";
     const URL: &'static str = "";
     const EMAIL: &'static str = "";
     const VERSION: &'static str = env!("CARGO_PKG_VERSION");
@@ -710,7 +710,7 @@ impl Plugin for Tesla {
 
 impl ClapPlugin for Tesla {
     const CLAP_ID: &'static str = "org.openstudio.tesla";
-    const CLAP_DESCRIPTION: Option<&'static str> = Some("AQUILA's audio editor and recorder");
+    const CLAP_DESCRIPTION: Option<&'static str> = Some("Skelly Audio's audio editor and recorder");
     const CLAP_MANUAL_URL: Option<&'static str> = None;
     const CLAP_SUPPORT_URL: Option<&'static str> = None;
     const CLAP_FEATURES: &'static [ClapFeature] = &[ClapFeature::AudioEffect, ClapFeature::Utility, ClapFeature::Stereo];

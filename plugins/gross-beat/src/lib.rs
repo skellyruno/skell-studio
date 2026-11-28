@@ -191,7 +191,7 @@ fn sound(rate: u32, values: &[i32]) -> Box<dyn Sound> {
 }
 
 pub const SPEC: &Spec = &Spec {
-    name: "Skell Beat",
+    name: "Skelly Beat",
     word: "BEAT",
     about: "Tempo-synced time and volume effects powered by the clean-room LYNX Gross Beat engine",
     settings: &SETTINGS,
@@ -221,7 +221,7 @@ impl Kind for BeatKind {
         Some(Arc::new(editor::BeatEditorExtension::new(params)))
     }
     const MIDI_INPUT: nih_plug::prelude::MidiConfig = nih_plug::prelude::MidiConfig::Basic;
-    const VENDOR: &'static str = "Skell Audio";
+    const VENDOR: &'static str = "Skelly Audio";
     const SPEC: &'static Spec = SPEC;
     const CLAP_ID: &'static str = "com.skellstudio.skellbeat";
     const CLAP_DESCRIPTION: &'static str = "Tempo-synced stutter, gating, tape-stop and reverse time effects";

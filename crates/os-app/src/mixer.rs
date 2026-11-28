@@ -504,7 +504,7 @@ pub fn receives(s: &State, n: u16) -> bool {
 /// The slot's shown name (renamed, else the plugin's name).
 pub fn slot_name(s: &State, t: u16, slot: u8) -> Option<String> {
     let p = track(s, t)?.slots.get(usize::from(slot))?.as_ref()?;
-    Some(s.mixer.slot_names.get(&(t, slot)).cloned().unwrap_or_else(|| crate::project_plugins::slot_title(p)))
+    Some(s.mixer.slot_names.get(&(t, slot)).cloned().unwrap_or_else(|| crate::plugins::display_name(&crate::project_plugins::slot_title(p)).to_owned()))
 }
 
 /// The slot's colour, when it holds a plugin and was given one.

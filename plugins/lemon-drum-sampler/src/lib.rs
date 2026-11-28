@@ -149,8 +149,8 @@ impl LemonDrumSampler {
 }
 
 impl Plugin for LemonDrumSampler {
-    const NAME: &'static str = "Lemon Drum Sampler";
-    const VENDOR: &'static str = "AQUILA";
+    const NAME: &'static str = "Skelly Drum Sampler";
+    const VENDOR: &'static str = "Skelly Audio";
     const URL: &'static str = "";
     const EMAIL: &'static str = "";
     const VERSION: &'static str = env!("CARGO_PKG_VERSION");
@@ -235,7 +235,7 @@ impl Plugin for LemonDrumSampler {
 
 impl ClapPlugin for LemonDrumSampler {
     const CLAP_ID: &'static str = "org.openstudio.lemon-drum-sampler";
-    const CLAP_DESCRIPTION: Option<&'static str> = Some("AQUILA's pad drum sampler");
+    const CLAP_DESCRIPTION: Option<&'static str> = Some("Skelly Audio's pad drum sampler");
     const CLAP_MANUAL_URL: Option<&'static str> = None;
     const CLAP_SUPPORT_URL: Option<&'static str> = None;
     const CLAP_FEATURES: &'static [ClapFeature] = &[ClapFeature::Instrument, ClapFeature::Drum, ClapFeature::Sampler, ClapFeature::Stereo];

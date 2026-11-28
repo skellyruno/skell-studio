@@ -471,7 +471,17 @@ fn linked(cell: &OnceLock<Option<Arc<os_clap::Library>>>, entry: *const std::ffi
         let path = std::env::current_exe().unwrap_or_default();
         // SAFETY: `entry` is a linked plugin's static CLAP entry table.
         match unsafe { os_clap::Library::from_entry(entry, &path) } {
-            Ok(l) => Some(l),
+            Ok(mut l) => {
+                // Linked stock descriptors retain the stable internal name used by
+                // FL state adapters and existing saved projects. Public editor
+                // metadata and catalog labels use the Skelly identity.
+                if let Some(lib) = Arc::get_mut(&mut l) {
+                    for d in &mut lib.plugins {
+                        d.name = canonical_name(&d.name).to_owned();
+                    }
+                }
+                Some(l)
+            }
             Err(e) => {
                 eprintln!("built-in {name}: {e}");
                 None
@@ -893,12 +903,12 @@ impl Plugins {
 
     /// Index of the available plugin called `name` (the built-in plugins come first).
     pub fn index_of(&self, name: &str) -> Option<usize> {
-        self.available.iter().position(|a| a.desc.name == canonical_name(name))
+        self.available.iter().position(|a| canonical_name(&a.desc.name) == canonical_name(name))
     }
 
     /// Index of the effect plugin called `name`.
     pub fn effect_index(&self, name: &str) -> Option<usize> {
-        self.effects.iter().position(|a| a.desc.name == canonical_name(name))
+        self.effects.iter().position(|a| canonical_name(&a.desc.name) == canonical_name(name))
     }
 
     /// Index of the available instrument with identity `uid` (`Descriptor::uid`, e.g. `vst3:<class id>`).
@@ -1229,7 +1239,12 @@ impl Plugins {
 
     /// Opens (or raises) row `row`'s plugin window.
     #[cfg(plugin_windows)]
-    pub fn open_window(&mut self, row: usize, info: ChannelInfo) -> Result<(), String> {
+    pub fn open_window(&mut self, row: usize, mut info: ChannelInfo) -> Result<(), String> {
+        if let Some(h) = self.hosted.get(&row) {
+            if h.plugin.lock().is_ok_and(|p| is_stock_brand(p.desc())) {
+                info.name = display_name(&info.name).to_owned();
+            }
+        }
         #[cfg(any(windows,target_os="macos"))] self.close_rack(row);
         let (owner, scale) = (self.owner, self.scale_for(row, self.scale));
         let h = self.hosted.get(&row).ok_or("not a plugin channel")?;
@@ -1811,7 +1826,7 @@ pub const LEMON_VOCODER: &str = "Lemon Vocoder";
 /// played and edited by Lemon Vocoder (spec: plugins/lemon-vocoder.md §6).
 pub const VOCODEX_FILE_NAME: &str = "Vocodex";
 /// Name of Lemon Drop, Lemon Studio's audio visualizer (spec: plugins/lemon-drop.md).
-pub const LEMON_DROP: &str = lemon_drop::NAME;
+pub const LEMON_DROP: &str = "Lemon Drop";
 /// The plugin name a project file stores for Wave Candy (file-format identifier, kept for interop): slots with it are
 /// shown by Lemon Drop (spec: plugins/lemon-drop.md "Projects").
 pub const WAVE_CANDY_FILE_NAME: &str = "Wave Candy";
@@ -1867,9 +1882,85 @@ pub const OLD_NAMES: [(&str, &str); 27] = [
     ("Open 3x Osc", crate::osc3::LEMON_TRIO),
 ];
 
-/// Display-name aliases only; never changes plugin IDs or saved parameter IDs.
+/// Public stock collection names, paired with stable internal names. Never use
+/// a display-name change to rewrite a VST3 class ID, CLAP ID or FL file ID.
+pub const SKELLY_NAMES: [(&str, &str); 36] = [
+    ("ML Sampler", "Skelly Sampler"),
+    ("ML Trio", "Skelly Trio"),
+    ("ML Citrus", "Skelly Citrus"),
+    ("Smith", "Skelly Smith"),
+    ("ML Plasma", "Skelly Plasma"),
+    ("ML Wave", "Skelly Wave"),
+    ("ML Chop", "Skelly Chop"),
+    ("Lemon Slicer", "Skelly Slicer"),
+    ("Lemon Drum Sampler", "Skelly Drum Sampler"),
+    ("ML EQ", "Skelly EQ"),
+    ("ML Limiter", "Skelly Limiter"),
+    ("Skell Compressor", "Skelly Compressor"),
+    ("ML Press", "Skelly Press"),
+    ("ML Soft Clipper", "Skelly Soft Clipper"),
+    ("ML Fast Distortion", "Skelly Fast Distortion"),
+    ("ML Transient Processor", "Skelly Transient Processor"),
+    ("ML Balance", "Skelly Balance"),
+    ("ML Master Assistant", "Skelly Master Assistant"),
+    ("ML Reverb", "Skelly Reverb"),
+    ("ML Hall", "Skelly Hall"),
+    ("ML Delay", "Skelly Delay"),
+    ("ML Chorus", "Skelly Chorus"),
+    ("Lemon Flanger", "Skelly Flanger"),
+    ("Lemon Phaser", "Skelly Phaser"),
+    ("ML Stereo Enhancer", "Skelly Stereo Enhancer"),
+    ("ML Stereo Shaper", "Skelly Stereo Shaper"),
+    ("ML Tape", "Skelly Tape"),
+    ("Skell Beat", "Skelly Beat"),
+    ("Skell Tune", "Skelly Tune"),
+    ("ML Tesla", "Skelly Tesla"),
+    ("ML Pulp Filter", "Skelly Pulp Filter"),
+    ("Lemon Filter", "Skelly Filter"),
+    ("Lemon Vocoder", "Skelly Vocoder"),
+    ("Lemon Peak Controller", "Skelly Peak Controller"),
+    ("Lemon Formula Controller", "Skelly Formula Controller"),
+    ("Lemon Drop", "Skelly Drop"),
+];
+
+/// Canonical internal stock name: accepts all historical aliases and the new
+/// display brand. Unknown third-party names pass through unchanged.
 pub fn canonical_name(name: &str) -> &str {
-    OLD_NAMES.iter().find(|(old, _)| *old == name).map_or(name, |(_, now)| *now)
+    let name = OLD_NAMES.iter().find(|(old, _)| *old == name).map_or(name, |(_, now)| *now);
+    SKELLY_NAMES.iter().find(|(_, public)| *public == name).map_or(name, |(legacy, _)| *legacy)
+}
+
+pub fn display_name(name: &str) -> &str {
+    let legacy = canonical_name(name);
+    SKELLY_NAMES.iter().find(|(old, _)| *old == legacy).map_or(name, |(_, public)| *public)
+}
+
+/// Only known stock descriptors are relabeled; never rebrand third-party plugins.
+pub fn is_stock_brand(d: &Descriptor) -> bool {
+    crate::project_plugins::is_builtin(d) || crate::master_assistant::is_bundled(d)
+        || (matches!(d.vendor.as_str(), "Skelly Audio" | "Skell Audio" | "AQUILA" | "Lemon Studio")
+            && SKELLY_NAMES.iter().any(|(old, _)| *old == canonical_name(&d.name)))
+}
+
+pub fn descriptor_display_name(d: &Descriptor) -> &str {
+    if is_stock_brand(d) { display_name(&d.name) } else { &d.name }
+}
+
+#[cfg(test)]
+#[test]
+fn skelly_brand_names_are_unique_and_legacy_aliases_resolve() {
+    let mut public = std::collections::HashSet::new();
+    for (old, new) in SKELLY_NAMES {
+        assert!(new.starts_with("Skelly "));
+        assert!(public.insert(new));
+        assert_eq!(canonical_name(new), old);
+        assert_eq!(display_name(old), new);
+        assert_eq!(display_name(new), new);
+    }
+    for (old, stable) in OLD_NAMES {
+        assert_eq!(canonical_name(old), stable);
+    }
+    assert_eq!(display_name("Serum"), "Serum");
 }
 
 /// The Lemon effects compiled in (`LINKED_EFFECTS`) that recreate an FL mixer effect, by the plugin name a project file

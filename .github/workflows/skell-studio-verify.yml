@@ -110,6 +110,16 @@ jobs:
           cargo test --locked -p os-app --bin skell-studio smart_recording::tests
           if ($LASTEXITCODE -ne 0) { throw "Smart recording regression failed" }
 
+      - name: Verify Skelly stock aliases and installed bundle filtering
+        shell: pwsh
+        env:
+          OPENSTUDIO_NO_PLUGIN_BUILD: "1"
+          LIBCLANG_PATH: 'C:\Program Files\LLVM\bin'
+        run: |
+          cargo test --locked -p os-app --bin skell-studio skelly_brand_names_are_unique_and_legacy_aliases_resolve -- --nocapture
+          if ($LASTEXITCODE -ne 0) { throw "Skelly brand aliases failed" }
+          cargo test --locked -p os-app --bin skell-studio installed_copies_of_built_in_plugins_are_skipped -- --nocapture
+          if ($LASTEXITCODE -ne 0) { throw "Skelly bundle filtering failed" }
       - name: Run FL FST preset import regression
         shell: pwsh
         env:

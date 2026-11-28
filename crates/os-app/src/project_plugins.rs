@@ -316,7 +316,8 @@ pub fn find(list: &[Available], r: &PluginRef) -> Option<usize> {
 fn app_requires_substitute_approval(report:&crate::import_report::Report,other:&Option<String>)->bool {report.source.is_some()&&!report.approved&&other.is_some()}
 
 fn same_plugin_name(d: &Descriptor, saved: &str) -> bool {
-    d.name == saved || (is_builtin(d) && d.name == crate::plugins::canonical_name(saved))
+    d.name == saved || (crate::plugins::is_stock_brand(d)
+        && crate::plugins::canonical_name(&d.name) == crate::plugins::canonical_name(saved))
 }
 
 

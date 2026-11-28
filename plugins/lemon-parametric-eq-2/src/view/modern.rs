@@ -349,10 +349,10 @@ pub fn paint(c: &mut Canvas, look: &Look, v: &ViewState) -> Vec<Hit> {
     );
     c.fill_rect(Rect::new(0., 0., w, 42. * s), Color::rgb(0x292e35));
     c.fill_rrect(Rect::new(15.*s, 8.*s, 27.*s, 27.*s), 5.*s, Color::rgb(0x2796f5));
-    txt(c, Rect::new(15.*s,8.*s,27.*s,27.*s), 12.,s,Color::rgb(0x0c2034),"ML");
-    c.text(font(23.,s).bold(), 51.*s, 6.*s, Color::rgb(0xe7f0f8), "EQ");
-    if w > 850.*s {
-        c.text(font(11.,s), 93.*s, 15.*s, Color::rgb(0x93a6ba), "DYNAMIC EQUALIZER");
+    os_ui::kit::lemon::skell_mark(c, 28.5*s, 21.5*s, 7.5*s, Color::rgb(0xe7f0f8));
+    c.text(font(23.,s).bold(), 51.*s, 6.*s, Color::rgb(0xe7f0f8), "SKELLY EQ");
+    if w > 1000.*s {
+        c.text(font(11.,s), 190.*s, 15.*s, Color::rgb(0x93a6ba), "DYNAMIC EQUALIZER");
     }
     button(
         c,

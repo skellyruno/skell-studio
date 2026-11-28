@@ -15,10 +15,13 @@ use std::time::SystemTime;
 
 /// (cargo package, library file stem, display name).
 const PLUGINS: &[(&str, &str, &str)] =
-    &[("lemon-hall", "lemon_hall", "ML Hall"), ("lemon-tape", "lemon_tape", "ML Tape"), ("lemon-wave", "lemon_wave", "ML Wave"), ("lemon-sampler", "lemon_sampler", "ML Sampler"), ("lemon-parametric-eq-2", "lemon_parametric_eq_2", "ML EQ"), ("lemon-3x-osc", "lemon_3x_osc", "ML Trio"), ("lemon-limiter", "lemon_limiter", "ML Limiter"), ("lemon-reverb", "lemon_reverb", "ML Reverb"), ("lemon-delay", "lemon_delay", "ML Delay"), ("lemon-soft-clipper", "lemon_soft_clipper", "ML Soft Clipper"), ("lemon-fast-distortion", "lemon_fast_distortion", "ML Fast Distortion"), ("lemon-balance", "lemon_balance", "ML Balance"), ("lemon-stereo-enhancer", "lemon_stereo_enhancer", "ML Stereo Enhancer"), ("lemon-transient-processor", "lemon_transient_processor", "ML Transient Processor"), ("lemon-chorus", "lemon_chorus", "ML Chorus"), ("lemon-stereo-shaper", "lemon_stereo_shaper", "ML Stereo Shaper"), ("lemon-filter", "lemon_filter", "Lemon Filter"), ("citrus", "citrus", "ML Citrus"), ("smith", "smith", "Smith"), ("tesla", "tesla", "ML Tesla"), ("pulp-filter", "pulp_filter", "ML Pulp Filter"), ("press", "press", "ML Press"), ("lemon-flanger", "lemon_flanger", "Lemon Flanger"), ("lemon-phaser", "lemon_phaser", "Lemon Phaser"), ("lemon-peak-controller", "lemon_peak_controller", "Lemon Peak Controller"), ("lemon-formula-controller", "lemon_formula_controller", "Lemon Formula Controller"), ("lemon-slicer", "lemon_slicer", "Lemon Slicer"), ("lemon-vocoder", "lemon_vocoder", "Lemon Vocoder"), ("lemon-drum-sampler", "lemon_drum_sampler", "Lemon Drum Sampler"), ("lemon-drop", "lemon_drop", "Lemon Drop"), ("gross-beat", "gross_beat", "Skell Beat"), ("fruity-compressor", "fruity_compressor", "Skell Compressor"), ("lynx-tune", "lynx_tune", "Skell Tune")];
-/// The plugins' earlier display names: an install removes bundles left under them (same plugin ids, so a DAW would
-/// list each plugin twice).
+    &[("lemon-hall", "lemon_hall", "Skelly Hall"), ("lemon-tape", "lemon_tape", "Skelly Tape"), ("lemon-wave", "lemon_wave", "Skelly Wave"), ("lemon-sampler", "lemon_sampler", "Skelly Sampler"), ("lemon-parametric-eq-2", "lemon_parametric_eq_2", "Skelly EQ"), ("lemon-3x-osc", "lemon_3x_osc", "Skelly Trio"), ("lemon-limiter", "lemon_limiter", "Skelly Limiter"), ("lemon-reverb", "lemon_reverb", "Skelly Reverb"), ("lemon-delay", "lemon_delay", "Skelly Delay"), ("lemon-soft-clipper", "lemon_soft_clipper", "Skelly Soft Clipper"), ("lemon-fast-distortion", "lemon_fast_distortion", "Skelly Fast Distortion"), ("lemon-balance", "lemon_balance", "Skelly Balance"), ("lemon-stereo-enhancer", "lemon_stereo_enhancer", "Skelly Stereo Enhancer"), ("lemon-transient-processor", "lemon_transient_processor", "Skelly Transient Processor"), ("lemon-chorus", "lemon_chorus", "Skelly Chorus"), ("lemon-stereo-shaper", "lemon_stereo_shaper", "Skelly Stereo Shaper"), ("lemon-filter", "lemon_filter", "Skelly Filter"), ("citrus", "citrus", "Skelly Citrus"), ("smith", "smith", "Skelly Smith"), ("tesla", "tesla", "Skelly Tesla"), ("pulp-filter", "pulp_filter", "Skelly Pulp Filter"), ("press", "press", "Skelly Press"), ("lemon-flanger", "lemon_flanger", "Skelly Flanger"), ("lemon-phaser", "lemon_phaser", "Skelly Phaser"), ("lemon-peak-controller", "lemon_peak_controller", "Skelly Peak Controller"), ("lemon-formula-controller", "lemon_formula_controller", "Skelly Formula Controller"), ("lemon-slicer", "lemon_slicer", "Skelly Slicer"), ("lemon-vocoder", "lemon_vocoder", "Skelly Vocoder"), ("lemon-drum-sampler", "lemon_drum_sampler", "Skelly Drum Sampler"), ("lemon-drop", "lemon_drop", "Skelly Drop"), ("gross-beat", "gross_beat", "Skelly Beat"), ("fruity-compressor", "fruity_compressor", "Skelly Compressor"), ("lynx-tune", "lynx_tune", "Skelly Tune")];
+/// Historical VST3 bundle names, used to detect install conflicts and stale generated files.
 const OLD_NAMES: &[&str] = &["Lemon Sampler","Lemon Trio","Lemon Reverb","Lemon Delay","Lemon Limiter","Lemon Soft Clipper","Lemon Fast Distortion","Lemon Balance","Lemon Stereo Enhancer","Lemon Transient Processor","Lemon Chorus","Lemon Stereo Shaper","Lemon Tape","Lemon Hall","Lemon Chop","Lemon Wave","Lemon Parametric EQ","Citrus","Tesla","Pulp Filter","Press","Lemon Parametric EQ 2", "Lemon 3x Osc", "Open Sampler", "Open Parametric EQ 2", "Open 3x Osc"];
+
+/// Earlier bundle names for the previous public branding. Kept for migration
+/// checks only: never silently delete a user's installed VST3 or CLAP.
+const PREVIOUS_NAMES: &[&str] = &["ML Hall", "ML Tape", "ML Wave", "ML Sampler", "ML EQ", "ML Trio", "ML Limiter", "ML Reverb", "ML Delay", "ML Soft Clipper", "ML Fast Distortion", "ML Balance", "ML Stereo Enhancer", "ML Transient Processor", "ML Chorus", "ML Stereo Shaper", "Lemon Filter", "ML Citrus", "Smith", "ML Tesla", "ML Pulp Filter", "ML Press", "Lemon Flanger", "Lemon Phaser", "Lemon Peak Controller", "Lemon Formula Controller", "Lemon Slicer", "Lemon Vocoder", "Lemon Drum Sampler", "Lemon Drop", "Skell Beat", "Skell Compressor", "Skell Tune"];
 
 fn copy_dir(src: &Path, dst: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(dst)?;
@@ -102,6 +105,21 @@ fn main() {
     let target = if target.is_relative() { root.join(target) } else { target };
     let out = target.join("bundled");
     std::fs::create_dir_all(&out).expect("bundled folder");
+    // Never delete old installed plugins. Require an explicit user migration
+    // outside the scan directory so a previous release can be restored.
+    if install {
+        let dir = install_dir();
+        let conflicts: Vec<_> = PREVIOUS_NAMES.iter().chain(OLD_NAMES.iter())
+            .map(|name| dir.join(format!("{name}.vst3"))).filter(|p| p.exists()).collect();
+        assert!(conflicts.is_empty(),
+            "Back up and move previous VST3 bundles outside the scan folder before installing the renamed collection: {conflicts:?}");
+    }
+    // Only clean known stale generated bundles in target/bundled, never user install paths.
+    for old in PREVIOUS_NAMES.iter().chain(OLD_NAMES.iter()) {
+        let path = out.join(format!("{old}.vst3"));
+        if path.is_dir() { std::fs::remove_dir_all(&path).expect("remove stale generated VST3 bundle"); }
+        else if path.is_file() { std::fs::remove_file(&path).expect("remove stale generated VST3 module"); }
+    }
     // A reused build directory must not silently ship stale CLAP bundles.
     for entry in std::fs::read_dir(&out).expect("read bundled folder") {
         let path = entry.expect("bundle entry").path();
@@ -136,12 +154,7 @@ fn main() {
         println!("{}", vst3.display());
         if install {
             let vst3_dir = install_dir();
-            // Only migrate legacy VST3 names. Never remove an installed CLAP that
-            // an existing DAW project might still reference.
-            for old in OLD_NAMES {
-                let path = vst3_dir.join(format!("{old}.vst3"));
-                let _ = if path.is_dir() { std::fs::remove_dir_all(&path) } else { std::fs::remove_file(&path) };
-            }
+            // Old installs were checked above and preserved. Never touch CLAP.
             let to = vst3_dir.join(format!("{name}.vst3"));
             if same_build(&module(&vst3, name), &module(&to, name)) {
                 println!("{name} is installed and up to date");

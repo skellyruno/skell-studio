@@ -487,7 +487,11 @@ fn walk(dir: &Path, depth: u32, formats: Formats, walked: &mut HashSet<(PathBuf,
 fn builtin_file(p: &Path) -> bool {
     let builtin = ["ML Plasma", "ML Wave", "ML Chop", crate::plugins::LEMON_SAMPLER, crate::plugins::LEMON_EQ, crate::plugins::PULP_FILTER, crate::plugins::PRESS, crate::osc3::LEMON_TRIO, crate::citrus::CITRUS, crate::smith::SMITH, crate::slicer::LEMON_SLICER, crate::drums::LEMON_DRUMS];
     let old = crate::plugins::OLD_NAMES.map(|(old, _)| old);
-    p.file_stem().is_some_and(|s| builtin.iter().chain(&crate::plugins::LINKED_EFFECTS).chain(&old).any(|b| s.eq_ignore_ascii_case(b)))
+    p.file_stem().is_some_and(|s| {
+        let s = s.to_string_lossy();
+        builtin.iter().chain(&crate::plugins::LINKED_EFFECTS).chain(&old)
+            .any(|b| s.eq_ignore_ascii_case(b) || s.eq_ignore_ascii_case(crate::plugins::display_name(b)))
+    })
 }
 
 /// A file's size and modification time (§4): a bundle's module inside it (VST 3; CLAP and VST 2 on macOS), else the file
@@ -738,7 +742,7 @@ pub fn category(d: &Descriptor) -> &'static str {
 }
 
 /// The built-in plugins' vendor in the menus.
-pub const BUILTIN_VENDOR: &str = "Skell Studio";
+pub const BUILTIN_VENDOR: &str = "Skelly Audio";
 pub const NO_VENDOR: &str = "(unknown vendor)";
 
 /// A plugin as the menus list it.
@@ -778,9 +782,10 @@ fn entries(list: &[Available], prefs: &Prefs, missing: &HashSet<String>) -> Vec<
         .map(|&i| {
             let d = &list[i].desc;
             let twin = shown.iter().any(|&k| k != i && list[k].desc.format != d.format && base_name(&list[k].desc.name) == base_name(&d.name));
-            let label = if twin { format!("{} ({})", strip_marker(&d.name), format_label(d.format)) } else { d.name.clone() };
+            let public = crate::plugins::descriptor_display_name(d);
+            let label = if twin { format!("{} ({})", strip_marker(public), format_label(d.format)) } else { public.to_owned() };
             let builtin = crate::project_plugins::is_builtin(d);
-            let vendor = if builtin {
+            let vendor = if crate::plugins::is_stock_brand(d) {
                 BUILTIN_VENDOR.to_string()
             } else if d.vendor.trim().is_empty() {
                 NO_VENDOR.to_string()
@@ -868,10 +873,10 @@ pub fn table(available: &[Available], effects: &[Available], cache: &Cache, pref
             let path = d.path.to_string_lossy().into_owned();
             let note = into[i].map(|j| format!("Listed as {} ({})", list[j].desc.name, format_label(list[j].desc.format))).unwrap_or_default();
             rows.push(TableRow {
-                name: d.name.clone(),
+                name: crate::plugins::descriptor_display_name(d).to_owned(),
                 format: format_label(d.format),
                 kind: kind_label(kind),
-                vendor: if builtin { BUILTIN_VENDOR.into() } else { d.vendor.clone() },
+                vendor: if crate::plugins::is_stock_brand(d) { BUILTIN_VENDOR.into() } else { d.vendor.clone() },
                 status: if builtin { "built in".into() } else { "ok".into() },
                 file: if builtin { "(built in)".into() } else { file_name(&path) },
                 path: if builtin { String::new() } else { path },
@@ -1115,7 +1120,7 @@ mod tests {
         let stable_vendor = built_in.desc.vendor.clone();
         let menu = entries(&[built_in.clone()], &Prefs::default(), &HashSet::new());
         assert!(menu[0].builtin);
-        assert_eq!(menu[0].vendor, "Skell Studio");
+        assert_eq!(menu[0].vendor, "Skelly Audio");
         assert_eq!(menu[0].uid, stable_uid);
         assert_eq!(built_in.desc.uid(), stable_uid);
         assert_eq!(built_in.desc.vendor, stable_vendor);
@@ -1128,7 +1133,10 @@ mod tests {
     /// Installed bundles of the built-in Lemon plugins are not scanned: the built-in copy is used.
     #[test]
     fn installed_copies_of_built_in_plugins_are_skipped() {
-        for name in ["Lemon Chop.clap", "Lemon Chop.vst3", "Lemon Sampler.clap", "Lemon Parametric EQ.vst3", "Lemon Limiter.clap", "Lemon Chorus.vst3", "lemon stereo shaper.clap"] {
+        for name in ["Skelly Beat.vst3", "Skelly Compressor.vst3", "Skelly Tune.vst3"] {
+            assert!(!builtin_file(Path::new(name)), "standalone effect must remain scannable: {name}");
+        }
+        for name in ["Lemon Chop.clap", "Lemon Chop.vst3", "Lemon Sampler.clap", "Lemon Parametric EQ.vst3", "Lemon Limiter.clap", "Lemon Chorus.vst3", "lemon stereo shaper.clap", "Skelly Chop.clap", "Skelly Sampler.vst3", "Skelly EQ.vst3", "Skelly Chorus.vst3"] {
             assert!(builtin_file(Path::new(&format!("/Library/Audio/Plug-Ins/{name}"))), "{name}");
         }
         assert!(!builtin_file(Path::new("/Library/Audio/Plug-Ins/Surge XT.clap")));

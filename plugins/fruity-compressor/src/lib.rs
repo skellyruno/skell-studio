@@ -225,7 +225,7 @@ const LAYOUTS: &[AudioIOLayout] = &[
 ];
 
 pub const SPEC: &Spec = &Spec {
-    name: "Skell Compressor",
+    name: "Skelly Compressor",
     word: "COMPRESSOR",
     about: "Fruity Compressor-style dynamics with external sidechain and host look-ahead compensation",
     settings: &SETTINGS,
@@ -255,7 +255,7 @@ pub const SPEC: &Spec = &Spec {
 pub struct CompressorKind;
 
 impl Kind for CompressorKind {
-    const VENDOR: &'static str = "Skell Audio";
+    const VENDOR: &'static str = "Skelly Audio";
     const AUDIO_IO_LAYOUTS: &'static [AudioIOLayout] = LAYOUTS;
     const SPEC: &'static Spec = SPEC;
     const CLAP_ID: &'static str = "com.skellstudio.compressor";

@@ -528,6 +528,9 @@ pub fn paint(ui: &mut Ui, s: &State, f: &FrameInfo) {
         };
         midi_glow(ui, s, ch, nb);
         let label = ch.name.clone().unwrap_or_else(|| format!("Channel {}", ch.index + 1));
+        let label = if ch.plugin.is_some() || ch.kind == os_model::ChannelKind::Sampler {
+            crate::plugins::display_name(&label).to_owned()
+        } else { label };
         let nf = if s.vintage_2005 { Font::vintage(11) } else { Font::new(14) };
         let label = shorten(ui, nf, &label, nb.w - 8.0);
         ui.c.push_clip(nb.inset(1.0));

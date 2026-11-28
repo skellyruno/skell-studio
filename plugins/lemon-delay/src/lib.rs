@@ -71,7 +71,7 @@ impl LemonDelay {
 }
 
 impl Plugin for LemonDelay {
-    const NAME: &'static str = "ML Delay";
+    const NAME: &'static str = "Skelly Delay";
     const VENDOR: &'static str = "Skelly Audio";
     const URL: &'static str = "";
     const EMAIL: &'static str = "";

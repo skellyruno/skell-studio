@@ -655,12 +655,12 @@ fn toolbar(ui: &mut Ui, l: &Look, lay: &Layout) {
     let mr = Rect::new(lay.w - 40.0, 2.0, 20.0, 20.0);
     let col = ui.flat(mr, Target::Mute, l.rec.mute, true);
     ui.c.icon_stroke(if l.rec.mute { &tabler::VOLUME_OFF } else { &tabler::VOLUME }, mr.inset(2.5), col, 1.8);
-    let name_w = lemon::spaced_width(ui.c, MARK, "ML TESLA", 3.0);
+    let name_w = lemon::spaced_width(ui.c, MARK, "SKELLY TESLA", 3.0);
     let nx = lay.w - 45.0 - name_w;
     let wr = Rect::new(nx - 16.0, 3.0, name_w + 18.0, 19.0);
     ui.hit(wr, Target::Wordmark);
     lemon::lemon_mark(ui.c, nx - 9.0, 12.5, 4.5, brand::MAIN);
-    lemon::spaced(ui.c, MARK, nx, 3.0, plug::WORDMARK, "ML TESLA", 3.0);
+    lemon::spaced(ui.c, MARK, nx, 3.0, plug::WORDMARK, "SKELLY TESLA", 3.0);
     let lv = lay.meter;
     lemon::plug_well(ui.c, lv, 3.0);
     // −60 dB at the bottom (where On input and Input start) to 0 dB at the top.

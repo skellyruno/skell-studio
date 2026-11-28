@@ -465,7 +465,7 @@ pub(crate) fn add_generator_now(app: &mut App, index: usize, after: Option<usize
         let view_h = crate::views::rack::panel(s).h;
         s.rack_scroll = (crate::views::rack::content_h(s) - view_h).max(0.0);
     }
-    sampler.then(|| "Added a sampler channel (ML Sampler)".into())
+    sampler.then(|| "Added a sampler channel (Skelly Sampler)".into())
 }
 
 /// Generator `index` in place of rack row `row`'s (channel menu and plugin window menu > Replace ▸; FL: "the plugin list
@@ -497,12 +497,12 @@ fn replace_generator_now(app: &mut App, index: usize, row: usize) -> Option<Stri
         ch.kind = os_model::ChannelKind::Sampler;
         ch.plugin = None;
         ch.clear_sample();
-        ch.name = Some(d.name.clone());
+        ch.name = Some(crate::plugins::descriptor_display_name(&d).to_owned());
         s.pending_open = Some(row);
     } else {
         ch.kind = os_model::ChannelKind::Plugin;
         ch.plugin = Some(crate::osc3::file_name(&d.name).to_string());
-        ch.name = Some(d.name.clone());
+        ch.name = Some(crate::plugins::descriptor_display_name(&d).to_owned());
         // A Lemon Trio channel's sample is its custom shape's (spec: plugins/lemon-3x-osc.md §6): the new instance has
         // none, so neither does the channel.
         if crate::osc3::is_osc3(ch) {
@@ -513,7 +513,7 @@ fn replace_generator_now(app: &mut App, index: usize, row: usize) -> Option<Stri
     s.piano.dirty = true;
     s.selected_channel = row;
     s.rack.select_only(row);
-    Some(format!("Replaced with {}", d.name))
+    Some(format!("Replaced with {}", crate::plugins::descriptor_display_name(&d)))
 }
 
 /// Effect `index` into the selected mixer track (spec §1): slot `slot`, else the first empty one.
@@ -543,7 +543,8 @@ pub fn add_effects(app:&mut App,indices:&[usize],slot:Option<u8>)->Option<String
 }
 
 pub(crate) fn normalized(s: &str) -> String {
- s.to_lowercase().replace(" (vst3)", "").replace(" (vst2)", "").chars().filter(|c| c.is_alphanumeric()).collect()
+ let name = s.strip_suffix(" (VST3)").or_else(|| s.strip_suffix(" (VST2)")).unwrap_or(s);
+ crate::plugins::canonical_name(name).to_lowercase().replace(" (vst3)", "").replace(" (vst2)", "").chars().filter(|c| c.is_alphanumeric()).collect()
 }
 
 #[cfg(test)]
@@ -654,7 +655,7 @@ mod tests {
         assert!(rows.iter().any(|r|r.label=="Reverb and Delay"));
         assert!(!rows.iter().any(|r|r.label=="Other installed plugins"));
         fn found(rows:&[PItem],name:&str)->bool {rows.iter().any(|r|r.label==name||found(&r.children,name))}
-        for e in &app.plugins.effects {assert!(found(&rows,&e.desc.name),"missing {}",e.desc.name);}
+        for e in &app.plugins.effects {assert!(found(&rows,crate::plugins::descriptor_display_name(&e.desc)),"missing {}",e.desc.name);}
     }
 
     #[test]

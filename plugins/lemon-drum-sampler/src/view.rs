@@ -273,13 +273,16 @@ pub fn elide(c: &mut Canvas, f: Font, s: &str, max_w: f32) -> String {
 
 fn header(ui: &mut Ui, hint: &str) {
     // The emblem: the lemon mark and "DRUMS" on one line.
-    let f = Font::condensed(18, 0).bold();
+    let mut f = Font::condensed(18, 0).bold();
     let s: f32 = 6.0;
+    while f.size > 9 && lemon::spaced_width(ui.c, f, "SKELLY DRUMS", 1.0) > LOGO.w - 26.0 {
+        f.size -= 1;
+    }
     let (wl, gap) = (2.2 * s, (s * 1.3).round());
     let x = LOGO.x + 4.0;
     let lh = ui.c.line_height(f);
     lemon::lemon_mark(ui.c, x + wl / 2.0, HEAD_Y, s, brand::MAIN);
-    lemon::spaced(ui.c, f, x + wl + gap, (HEAD_Y - lh / 2.0).round(), plug::WORDMARK, "DRUMS", 3.0);
+    lemon::spaced(ui.c, f, x + wl + gap, (HEAD_Y - lh / 2.0).round(), plug::WORDMARK, "SKELLY DRUMS", 1.0);
     ui.hit(LOGO, Target::Logo);
     for (b, r, label) in [(0, BANK_A, "BANK A"), (1, BANK_B, "BANK B")] {
         let t = Target::Bank(b);

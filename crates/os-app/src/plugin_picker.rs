@@ -531,7 +531,11 @@ mod tests{
         open(&mut a,Target::All);
         for entry in a.state.plugdb.lists.gens.iter().chain(&a.state.plugdb.lists.fx) {
             // Tape and Hall were added without bundled artwork and use the category icon.
-            if !matches!(entry.name.as_str(), "ML Tape" | "ML Hall") {
+            // New Skelly entries use a neutral category symbol until their
+            // real rebranded editor screenshot has been captured.
+            if entry.label.starts_with("Skelly ") {
+                assert!(!a.state.plugin_picker.images.contains_key(&entry.uid), "stale branded preview for {}", entry.name);
+            } else if !matches!(entry.name.as_str(), "ML Tape" | "ML Hall") {
                 assert!(a.state.plugin_picker.images.contains_key(&entry.uid), "missing preview for {}", entry.name);
             }
         }

@@ -566,10 +566,15 @@ mod tests {
     #[test]
     fn factory_presets_list_every_parameter_and_hold_fls_states() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/os-app/factory-presets");
+        // Factory preset identities on disk intentionally retain the original
+        // Lemon names. The public product name must not rename those assets.
+        fn factory_name(spec: &Spec) -> String {
+            format!("Lemon {}", spec.name.strip_prefix("Skelly ").expect("public Skelly name"))
+        }
         // Every preset of a plugin, as `[category/]name`.
         let all = |spec: &Spec| -> Vec<String> {
             let mut names = Vec::new();
-            for e in std::fs::read_dir(root.join(spec.name)).unwrap() {
+            for e in std::fs::read_dir(root.join(factory_name(spec))).unwrap() {
                 let e = e.unwrap();
                 let name = e.file_name().into_string().unwrap();
                 if e.file_type().unwrap().is_dir() {
@@ -584,7 +589,7 @@ mod tests {
             names
         };
         let read = |spec: &Spec, preset: &str| -> Vec<i32> {
-            let text = std::fs::read_to_string(root.join(spec.name).join(format!("{preset}.ospreset"))).unwrap();
+            let text = std::fs::read_to_string(root.join(factory_name(spec)).join(format!("{preset}.ospreset"))).unwrap();
             let mut lines = text.lines();
             assert_eq!(lines.next(), Some("OSPRESET 1"));
             let head = lines.next().unwrap();
@@ -617,7 +622,7 @@ mod tests {
         assert_eq!(read(stereo_enhancer::SPEC, "Subtle"), [0, 256, -40, -24, 1, 0]);
         assert_eq!(read(transient_processor::SPEC, "Overdriven"), [120, 110, 160, 53, 2, 1, 50, 80, 1]);
         assert_eq!(read(transient_processor::SPEC, "Subtle attack"), [132, 0, 80, 80, 0, 1, 0, 80, 1]);
-        assert_eq!(std::fs::read_dir(root.join(transient_processor::SPEC.name)).unwrap().count(), 10);
+        assert_eq!(std::fs::read_dir(root.join(factory_name(transient_processor::SPEC))).unwrap().count(), 10);
         assert_eq!(read(chorus::SPEC, "Detune"), [40, 4375, 149, 3229, 0, 781, 587, 0, 1024, 65, 4531, 491]);
         assert_eq!(read(chorus::SPEC, "Ensemble"), [115, 3669, 0, 1458, 0, 0, 0, 0, 0, 0, 1719, 0]);
         assert_eq!(all(chorus::SPEC).len(), 8);

@@ -784,7 +784,6 @@ fn entries(list: &[Available], prefs: &Prefs, missing: &HashSet<String>) -> Vec<
             let twin = shown.iter().any(|&k| k != i && list[k].desc.format != d.format && base_name(&list[k].desc.name) == base_name(&d.name));
             let public = crate::plugins::descriptor_display_name(d);
             let label = if twin { format!("{} ({})", strip_marker(public), format_label(d.format)) } else { public.to_owned() };
-            let builtin = crate::project_plugins::is_builtin(d);
             let vendor = if crate::plugins::is_stock_brand(d) {
                 BUILTIN_VENDOR.to_string()
             } else if d.vendor.trim().is_empty() {

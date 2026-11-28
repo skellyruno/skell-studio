@@ -343,10 +343,13 @@ pub fn read_any(path: &Path, d: &os_host::Descriptor) -> Result<Vec<(String, Bod
             // FL `.fst` is not a generic plug-in state format. Only the built-in engines whose
             // FL state adapters are implemented may consume it; do not pass arbitrary FL data
             // to an unrelated hosted plug-in.
-            let state = match d.name.as_str() {
+            let name = if crate::plugins::is_stock_brand(d) {
+                crate::plugins::canonical_name(&d.name)
+            } else { &d.name };
+            let state = match name {
                 crate::citrus::CITRUS => crate::citrus::fst_state(path),
-                crate::smith::SMITH => crate::smith::fst_state(path, &d.name),
-                crate::osc3::LEMON_TRIO => crate::osc3::fst_state(path, &d.name),
+                crate::smith::SMITH => crate::smith::fst_state(path, name),
+                crate::osc3::LEMON_TRIO => crate::osc3::fst_state(path, name),
                 _ => None,
             }
             .ok_or_else(|| format!("{stem} is an FL Studio preset, but {} has no compatible .fst importer", d.name))??;

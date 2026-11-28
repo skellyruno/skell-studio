@@ -264,7 +264,7 @@ impl Ui<'_> {
 pub fn paint(c: &mut Canvas, m: &Model, st: &ViewState, hint: &str) -> Vec<Hit> {
     let mut ui = Ui { c, m, st, hits: Vec::new() };
     ui.c.begin_frame(None);
-    ui.c.clear(BG);
+    lemon::hardware_background(ui.c, Rect::new(0., 0., W as f32, H as f32), lemon::hardware_identity("PULP"));
     if st.info {
         info(&mut ui);
         return ui.hits;
@@ -280,7 +280,7 @@ pub fn paint(c: &mut Canvas, m: &Model, st: &ViewState, hint: &str) -> Vec<Hit> 
 // Widgets
 
 fn panel(ui: &mut Ui, r: Rect) {
-    lemon::plug_panel(ui.c, r);
+    lemon::hardware_panel(ui.c, r, lemon::hardware_identity("PULP"));
 }
 
 /// A card with its title centred in a header band and a line under the band.
@@ -325,14 +325,14 @@ fn knob(ui: &mut Ui, k: Option<usize>, cx: f32, cy: f32, r: f32, label: &str, ca
     let hr = Rect::new(cx - r - 2.0, cy - r - 2.0, 2.0 * r + 4.0, 2.0 * r + 4.0);
     let w = (r * 0.2).clamp(1.8, 3.2);
     let Some(k) = k else {
-        lemon::dial(ui.c, cx, cy, r, w, 0.0, false, ACCENT, Look { disabled: true, ..Look::default() });
+        lemon::hardware_dial(ui.c, cx, cy, r, w, 0.0, false, ACCENT, Look { disabled: true, ..Look::default() }, lemon::hardware_identity("PULP"));
         ui.label(SMALL, cx, cap_y, OFF, label);
         return;
     };
     let t = Target::Knob(k);
     let look = Look::hover(ui.hot(hr, &t));
     let v = ctl::shown(ui.m.st, k);
-    lemon::dial(ui.c, cx, cy, r, w, ctl::norm(k, v), ctl::bipolar(k), ACCENT, look);
+    lemon::hardware_dial(ui.c, cx, cy, r, w, ctl::norm(k, v), ctl::bipolar(k), ACCENT, look, lemon::hardware_identity("PULP"));
     if !label.is_empty() {
         ui.label(SMALL, cx, cap_y, DIM, label);
     }

@@ -218,7 +218,7 @@ fn knob(ui: &mut Ui, id: &str, cx: f32, cy: f32, r: f32, cap: &str, bipolar: boo
     let target = Target::Knob(id.into());
     let hr = Rect::new(cx - r - 3.0, cy - r - 3.0, 2.0 * r + 6.0, 2.0 * r + 6.0);
     let st = ui.state(hr, &target);
-    skell::dial(ui.c, cx, cy, r, if r > SMALL { 3.2 } else { 2.8 }, ui.m.norm(id), bipolar, ui.face.accent, st);
+    skell::hardware_dial(ui.c, cx, cy, r, if r > SMALL { 3.2 } else { 2.8 }, ui.m.norm(id), bipolar, ui.face.accent, st, ui.face);
     if cap.is_empty() {
         let lh = ui.c.line_height(LABEL);
         let text = ui.m.text(id);
@@ -241,8 +241,8 @@ fn choices(ui: &mut Ui, id: &str, x: f32, top: f32, min: i32, names: &[&str]) {
         let w = ui.c.text_width(LABEL, name);
         let r = Rect::span(x - 2.0, (x + 20.0 + w).ceil(), y, y + 15.0);
         let st = ui.state(r, &target);
-        skell::toggle(ui.c, x + 6.0, y + 7.5, chosen == v, st);
-        let ink = if chosen == v { brand::MAIN } else if st.hover { brand::TEXT } else { plug::DIM };
+        skell::hardware_toggle(ui.c, x + 6.0, y + 7.5, chosen == v, st, ui.face);
+        let ink = if chosen == v { ui.face.accent } else if st.hover { brand::TEXT } else { plug::DIM };
         ui.c.text(LABEL, x + 17.0, (y + 7.5 - lh / 2.0).round(), ink, name);
         ui.hit(r, target);
     }
@@ -267,7 +267,7 @@ fn fader(ui: &mut Ui, id: &str, x: f32, top: f32, bot: f32, label: &str, col: Co
     if (from - y).abs() > 1.0 {
         ui.c.fill_rrect(Rect::span(x - 1.0, x + 1.0, y.min(from), y.max(from)), 1.0, col.with_alpha(190));
     }
-    keq::handle(ui.c, x, y.round(), col, st);
+    skell::hardware_fader_cap(ui.c, x, y.round(), col, st);
     let lh = ui.c.line_height(LABEL);
     ui.c.text_center(LABEL, Rect::new(x - 12.0, top - 10.0 - lh, 24.0, lh), col, label);
     ui.hit(hr, target);
@@ -308,7 +308,7 @@ fn tile(ui: &mut Ui, id: &str, r: Rect, caption: &str) {
     let target = Target::Knob(id.into());
     let hr = Rect::span(r.x + 2.0, r.right() - 2.0, r.y + 2.0, r.bottom() - 2.0);
     let st = ui.state(hr, &target);
-    skell::dial(ui.c, cx, cy, rad, 2.8, ui.m.norm(id), false, ui.face.accent, st);
+    skell::hardware_dial(ui.c, cx, cy, rad, 2.8, ui.m.norm(id), false, ui.face.accent, st, ui.face);
     let x = cx + rad + 10.0;
     let band = Rect::span(x, r.right() - 7.0, r.y + 6.0, r.y + 21.0);
     skell::field(ui.c, band, State::NORMAL);

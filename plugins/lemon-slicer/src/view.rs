@@ -225,7 +225,7 @@ pub(crate) fn unread(c: &mut Canvas, path: &str) -> String {
 pub fn paint(c: &mut Canvas, t: &Palette, m: &dyn Model, st: &ViewState, look: &Look, hint: &str) -> Vec<Hit> {
     let mut ui = Ui { c, t, m, st, hits: Vec::new() };
     ui.c.begin_frame(None);
-    ui.c.clear(plug::BG);
+    lemon::hardware_background(ui.c, Rect::new(0., 0., W as f32, H as f32), lemon::hardware_identity("SLICER"));
     header(&mut ui, look);
     well(&mut ui, look, hint);
     slice_card(&mut ui, look);
@@ -244,7 +244,7 @@ pub fn paint(c: &mut Canvas, t: &Palette, m: &dyn Model, st: &ViewState, look: &
 
 /// A card with its title centred in a band and a line under the band.
 fn titled(ui: &mut Ui, r: Rect, title: &str) {
-    lemon::plug_panel(ui.c, r);
+    lemon::hardware_panel(ui.c, r, lemon::hardware_identity("SLICER"));
     ui.c.fill_rect(Rect::new(r.x + 1.0, r.y + BAND, r.w - 2.0, 1.0), plug::PANEL_LINE);
     ui.c.text_center(SMALL.bold(), Rect::new(r.x, r.y, r.w, BAND), plug::DIM, title);
 }
@@ -378,7 +378,7 @@ fn knob(ui: &mut Ui, id: &str, cx: f32, caption: &str, bipolar: bool) {
     let target = Target::Knob(id.into());
     let hr = Rect::new(cx - KNOB_R - 3.0, CTRL_Y - KNOB_R - 3.0, 2.0 * KNOB_R + 6.0, 2.0 * KNOB_R + 6.0);
     let st = ui.state(hr, &target);
-    lemon::dial(ui.c, cx, CTRL_Y, KNOB_R, 2.8, ui.m.norm(id), bipolar, brand::MAIN, st);
+    lemon::hardware_dial(ui.c, cx, CTRL_Y, KNOB_R, 2.8, ui.m.norm(id), bipolar, brand::MAIN, st, lemon::hardware_identity("SLICER"));
     inst::caption(ui.c, ui.t, cx, CAPTION_Y, caption, false);
     ui.hit(hr, target);
 }

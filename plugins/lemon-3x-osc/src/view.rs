@@ -234,7 +234,7 @@ impl Ui<'_> {
 pub fn paint(c: &mut Canvas, t: &Palette, m: &dyn Model, st: &ViewState, hint: &str, hosted: bool) -> Vec<Hit> {
     let mut ui = Ui { c, t, m, st, hits: Vec::new() };
     ui.c.begin_frame(None);
-    ui.c.clear(plug::BG);
+    lemon::hardware_background(ui.c, Rect::new(0., 0., W as f32, H as f32), lemon::hardware_identity("TRIO"));
     if !hosted {
         tab_strip(&mut ui);
         if !hint.is_empty() {
@@ -304,7 +304,7 @@ fn metal_knob(ui: &mut Ui, id: &str, cx: f32, cy: f32, r: f32, ticks: usize, val
         }
     }
     let w = (r * 0.12).clamp(2.2, 2.8);
-    lemon::dial(ui.c, cx, cy, r, w, v, !id.ends_with("_mix"), brand::MAIN, st);
+    lemon::hardware_dial(ui.c, cx, cy, r, w, v, !id.ends_with("_mix"), brand::MAIN, st, lemon::hardware_identity("TRIO"));
     if value_text {
         lemon::dial_disc(ui.c, cx, cy, r - w - 1.5, st);
         let s = format!("{}", ui.m.plain(id).round() as i32);
@@ -412,7 +412,7 @@ fn osc_page(ui: &mut Ui) {
         // The oscillator's card and its number badge: a tab down the card's left side, inset 4 px.
         let (top, bot) = (y(cy - CARD_HALF + 4.0), y(cy + CARD_HALF - 3.0));
         let s = o.to_string();
-        lemon::plug_panel(ui.c, rr(6.0, 561.0, cy - CARD_HALF, cy + CARD_HALF));
+        lemon::hardware_panel(ui.c, rr(6.0, 561.0, cy - CARD_HALF, cy + CARD_HALF), lemon::hardware_identity("TRIO"));
         ui.c.fill_rrect(Rect::new(10.0, top, 30.0, bot - top), 7.0, Color::rgb(0x262626));
         let f = Font::new(28).bold();
         let lh = ui.c.line_height(f);
@@ -509,7 +509,7 @@ fn dark_knob(ui: &mut Ui, id: &str, cx: f32, cy: f32, r: f32) {
     let target = Target::Knob(id.into());
     let hr = Rect::new(cx - r - 6.0, cy - r - 6.0, 2.0 * r + 12.0, 2.0 * r + 12.0);
     let st = ui.state(hr, &target);
-    lemon::dial(ui.c, cx, cy, r + 3.0, 2.6, ui.m.norm(id), false, brand::MAIN, st);
+    lemon::hardware_dial(ui.c, cx, cy, r + 3.0, 2.6, ui.m.norm(id), false, brand::MAIN, st, lemon::hardware_identity("TRIO"));
     ui.hit(hr, target);
 }
 
@@ -811,7 +811,7 @@ fn sample_page(ui: &mut Ui) {
     ui.c.fill_rect(rr(4.0, 563.0, 72.0, 461.0), plug::BG);
     let card = sample_card();
     let st = ui.state(card, &Target::LoadSample);
-    lemon::plug_panel(ui.c, card);
+    lemon::hardware_panel(ui.c, card, lemon::hardware_identity("TRIO"));
     let s = &ui.st.sample;
     let lh = ui.c.line_height(MOD_CAP);
     ui.c.text(MOD_CAP, 18.0, (y(96.0) - lh / 2.0).round(), plug::DIM, "CUSTOM SHAPE");

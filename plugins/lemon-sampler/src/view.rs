@@ -326,7 +326,7 @@ impl Ui<'_> {
 pub fn paint(c: &mut Canvas, t: &Palette, m: &dyn Model, st: &ViewState, sv: &SampleView, hint: &str, hosted: bool) -> Vec<Hit> {
     let mut ui = Ui { c, t, m, st, hits: Vec::new() };
     ui.c.begin_frame(None);
-    ui.c.clear(plug::BG);
+    lemon::hardware_background(ui.c, Rect::new(0., 0., W as f32, H as f32), lemon::hardware_identity("SAMPLER"));
     if !hosted {
         tab_strip(&mut ui);
         if !hint.is_empty() {
@@ -350,7 +350,7 @@ pub fn paint(c: &mut Canvas, t: &Palette, m: &dyn Model, st: &ViewState, sv: &Sa
 
 fn panel(ui: &mut Ui, x0: f32, x1: f32, y0: f32, y1: f32, head_w: f32, title: &str) -> Rect {
     let r = rr(x0, x1, y0, y1);
-    inst::panel(ui.c, ui.t, r);
+    lemon::hardware_panel(ui.c, r, lemon::hardware_identity("SAMPLER"));
     if head_w > 0.0 {
         inst::panel_tab(ui.c, ui.t, r, head_w, title);
     }

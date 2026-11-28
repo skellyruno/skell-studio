@@ -228,7 +228,7 @@ pub fn height(no_keys: bool) -> u32 {
 pub fn paint(c: &mut Canvas, m: &Model, st: &ViewState, hint: &str) -> Vec<Hit> {
     let mut ui = Ui { c, m, st, hits: Vec::new() };
     ui.c.begin_frame(None);
-    ui.c.clear(BG);
+    lemon::hardware_background(ui.c, Rect::new(0., 0., W as f32, H as f32), lemon::hardware_identity("CITRUS"));
     match st.cover {
         Cover::Info => info(&mut ui),
         Cover::Diagram => diagram(&mut ui),
@@ -256,7 +256,7 @@ pub fn paint(c: &mut Canvas, m: &Model, st: &ViewState, hint: &str) -> Vec<Hit> 
 // Widgets
 
 fn panel(ui: &mut Ui, r: Rect) {
-    lemon::plug_panel(ui.c, r);
+    lemon::hardware_panel(ui.c, r, lemon::hardware_identity("CITRUS"));
 }
 
 /// A fader's groove from `top` to `bot` at `x`: the value filled in lemon from `zero`, the cap at `y`.
@@ -286,7 +286,7 @@ fn slider(ui: &mut Ui, f: Field, x: f32, top: f32, bot: f32, label: &str) {
 
 /// A knob of radius `r`: the kit's plugin dial, the value's arc in `accent` (from the top for bipolar ranges).
 fn dial(ui: &mut Ui, cx: f32, cy: f32, r: f32, norm: f32, bipolar: bool, accent: Color, hot: bool) {
-    lemon::dial(ui.c, cx, cy, r, (r * 0.2).clamp(1.8, 2.8), norm, bipolar, accent, Look::hover(hot));
+    lemon::hardware_dial(ui.c, cx, cy, r, (r * 0.2).clamp(1.8, 2.8), norm, bipolar, accent, Look::hover(hot), lemon::hardware_identity("CITRUS"));
 }
 
 fn knob(ui: &mut Ui, f: Field, cx: f32, cy: f32, r: f32, label: &str) {

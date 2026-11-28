@@ -532,7 +532,7 @@ pub const GRAB: f32 = 5.0;
 
 pub fn paint(c: &mut Canvas, l: &Look, w: u32, h: u32) -> Vec<Hit> {
     let lay = Layout::new(w, h);
-    c.clear(plug::BG);
+    lemon::hardware_background(c, Rect::new(0., 0., w as f32, h as f32), lemon::hardware_identity("TESLA"));
     let mut ui = Ui { c, st: l.st, hits: Vec::new() };
     toolbar(&mut ui, l, &lay);
     info_row(&mut ui, l, &lay);
@@ -1104,7 +1104,7 @@ fn stretch_panel(ui: &mut Ui, a: &AmpUi, st: &Stretch, lay: &Layout) {
     let (p, parts) = stretch_parts(lay);
     ui.hit(p, Target::AmpPanel);
     lemon::outlined(ui.c, p.outset(1.0), 11.0, Color::rgb(0x111111), plug::PANEL_LINE);
-    lemon::plug_panel(ui.c, p);
+    lemon::hardware_panel(ui.c, p, lemon::hardware_identity("TESLA"));
     ui.c.text(TITLE, p.x + 12.0, p.y + 7.0, brand::TEXT, "Time stretch / pitch shift");
     lemon::plug_well(ui.c, Rect::new(p.x + 8.0, p.y + 30.0, p.w - 16.0, p.h - 74.0), 7.0);
     for (ctl, r) in parts {
@@ -1121,7 +1121,7 @@ fn stretch_panel(ui: &mut Ui, a: &AmpUi, st: &Stretch, lay: &Layout) {
             AmpCtl::Time => (st.time, "TIME", format!("x{:.3}", st.ratio())),
             _ => (st.formant, "FORMANT", if st.preserve { format!("{:+.2} st", st.formant_semitones()) } else { "with pitch".into() }),
         };
-        lemon::dial(ui.c, r.cx(), r.cy(), r.w / 2.0, 4.0, (v + 1.0) / 2.0, true, brand::MAIN, s);
+        lemon::hardware_dial(ui.c, r.cx(), r.cy(), r.w / 2.0, 4.0, (v + 1.0) / 2.0, true, brand::MAIN, s, lemon::hardware_identity("TESLA"));
         ui.c.text_center(CAPTION, Rect::new(r.x - 20.0, r.y - 15.0, r.w + 40.0, 12.0), plug::DIM, cap);
         ui.c.text_center(CAPTION, Rect::new(r.x - 20.0, r.bottom() + 4.0, r.w + 40.0, 12.0), brand::TEXT, &val);
     }
@@ -1147,7 +1147,7 @@ fn drum_panel(ui: &mut Ui, a: &AmpUi, ds: &DrumStretch, lay: &Layout) {
     let (p, parts) = drum_parts(lay);
     ui.hit(p, Target::AmpPanel);
     lemon::outlined(ui.c, p.outset(1.0), 11.0, Color::rgb(0x111111), plug::PANEL_LINE);
-    lemon::plug_panel(ui.c, p);
+    lemon::hardware_panel(ui.c, p, lemon::hardware_identity("TESLA"));
     ui.c.text(TITLE, p.x + 12.0, p.y + 7.0, brand::TEXT, "Drum(loop) stretch");
     lemon::plug_well(ui.c, Rect::new(p.x + 8.0, p.y + 30.0, p.w - 16.0, p.h - 74.0), 7.0);
     for (ctl, r) in parts {
@@ -1174,7 +1174,7 @@ fn drum_panel(ui: &mut Ui, a: &AmpUi, ds: &DrumStretch, lay: &Layout) {
                     let p = (ds.tail * 100.0).round() as i32;
                     (ds.tail, "TAIL", if p == 0 { "smooth".into() } else { format!("{p:+}%") })
                 };
-                lemon::dial(ui.c, r.cx(), r.cy(), r.w / 2.0, 4.0, (v + 1.0) / 2.0, true, brand::MAIN, s);
+                lemon::hardware_dial(ui.c, r.cx(), r.cy(), r.w / 2.0, 4.0, (v + 1.0) / 2.0, true, brand::MAIN, s, lemon::hardware_identity("TESLA"));
                 ui.c.text_center(CAPTION, Rect::new(r.x - 20.0, r.y - 15.0, r.w + 40.0, 12.0), plug::DIM, cap);
                 ui.c.text_center(CAPTION, Rect::new(r.x - 20.0, r.bottom() + 4.0, r.w + 40.0, 12.0), brand::TEXT, &val);
             }
@@ -1196,7 +1196,7 @@ fn env_panel(ui: &mut Ui, a: &AmpUi, e: &EnvDlg, lay: &Layout) {
     let (p, parts) = env_parts(lay, e);
     ui.hit(p, Target::AmpPanel);
     lemon::outlined(ui.c, p.outset(1.0), 11.0, Color::rgb(0x111111), plug::PANEL_LINE);
-    lemon::plug_panel(ui.c, p);
+    lemon::hardware_panel(ui.c, p, lemon::hardware_identity("TESLA"));
     ui.c.text(TITLE, p.x + 12.0, p.y + 7.0, brand::TEXT, e.tool.name());
     lemon::plug_well(ui.c, Rect::new(p.x + 8.0, p.y + 30.0, p.w - 16.0, p.h - 74.0), 7.0);
     let (ca, cb) = e.tool.captions();
@@ -1207,7 +1207,7 @@ fn env_panel(ui: &mut Ui, a: &AmpUi, e: &EnvDlg, lay: &Layout) {
         let s = ui.state(r, t, false);
         let (v, cap, val) = if ctl == AmpCtl::EnvA { (e.a, ca, &ta) } else { (e.b, cb.unwrap_or(""), &tb) };
         let centred = e.tool == crate::env::EnvTool::Scale;
-        lemon::dial(ui.c, r.cx(), r.cy(), r.w / 2.0, 4.0, (v + 1.0) / 2.0, centred, brand::MAIN, s);
+        lemon::hardware_dial(ui.c, r.cx(), r.cy(), r.w / 2.0, 4.0, (v + 1.0) / 2.0, centred, brand::MAIN, s, lemon::hardware_identity("TESLA"));
         ui.c.text_center(CAPTION, Rect::new(r.x - 20.0, r.y - 15.0, r.w + 40.0, 12.0), plug::DIM, cap);
         ui.c.text_center(CAPTION, Rect::new(r.x - 20.0, r.bottom() + 4.0, r.w + 40.0, 12.0), brand::TEXT, val);
     }
@@ -1232,7 +1232,7 @@ fn reverb_panel(ui: &mut Ui, a: &AmpUi, r: &Reverb, lay: &Layout) {
     let (p, parts) = reverb_parts(lay);
     ui.hit(p, Target::AmpPanel);
     lemon::outlined(ui.c, p.outset(1.0), 11.0, Color::rgb(0x111111), plug::PANEL_LINE);
-    lemon::plug_panel(ui.c, p);
+    lemon::hardware_panel(ui.c, p, lemon::hardware_identity("TESLA"));
     ui.c.text(TITLE, p.x + 12.0, p.y + 7.0, brand::TEXT, "Convolution reverb");
     lemon::plug_well(ui.c, Rect::new(p.x + 8.0, p.y + 30.0, p.w - 16.0, p.h - 74.0), 7.0);
     for (ctl, rr) in parts {
@@ -1250,7 +1250,7 @@ fn reverb_panel(ui: &mut Ui, a: &AmpUi, r: &Reverb, lay: &Layout) {
             AmpCtl::Wet => (r.wet, "WET", format!("x{:.2}", Reverb::gain(r.wet))),
             _ => (r.decay, "DECAY", if r.clip { "clipboard".into() } else { format!("{:.2} s", r.seconds()) }),
         };
-        lemon::dial(ui.c, rr.cx(), rr.cy(), rr.w / 2.0, 4.0, (v + 1.0) / 2.0, false, brand::MAIN, s);
+        lemon::hardware_dial(ui.c, rr.cx(), rr.cy(), rr.w / 2.0, 4.0, (v + 1.0) / 2.0, false, brand::MAIN, s, lemon::hardware_identity("TESLA"));
         ui.c.text_center(CAPTION, Rect::new(rr.x - 20.0, rr.y - 15.0, rr.w + 40.0, 12.0), plug::DIM, cap);
         ui.c.text_center(CAPTION, Rect::new(rr.x - 20.0, rr.bottom() + 4.0, rr.w + 40.0, 12.0), brand::TEXT, &val);
     }
@@ -1274,7 +1274,7 @@ fn restore_panel(ui: &mut Ui, a: &AmpUi, lay: &Layout) {
     let (p, parts) = restore_parts(lay, a);
     ui.hit(p, Target::AmpPanel);
     lemon::outlined(ui.c, p.outset(1.0), 11.0, Color::rgb(0x111111), plug::PANEL_LINE);
-    lemon::plug_panel(ui.c, p);
+    lemon::hardware_panel(ui.c, p, lemon::hardware_identity("TESLA"));
     let title = if a.deverb.is_some() { "Deverb" } else { "Vocal denoise / isolator" };
     ui.c.text(TITLE, p.x + 12.0, p.y + 7.0, brand::TEXT, title);
     lemon::plug_well(ui.c, Rect::new(p.x + 8.0, p.y + 30.0, p.w - 16.0, p.h - 74.0), 7.0);
@@ -1301,7 +1301,7 @@ fn restore_panel(ui: &mut Ui, a: &AmpUi, lay: &Layout) {
             }
             None => (dv.mix * 2.0 - 1.0, false, format!("{:.0}%", dv.mix * 100.0)),
         };
-        lemon::dial(ui.c, r.cx(), r.cy(), r.w / 2.0, 4.0, (v + 1.0) / 2.0, centred, brand::MAIN, s);
+        lemon::hardware_dial(ui.c, r.cx(), r.cy(), r.w / 2.0, 4.0, (v + 1.0) / 2.0, centred, brand::MAIN, s, lemon::hardware_identity("TESLA"));
         ui.c.text_center(CAPTION, Rect::new(r.x - 20.0, r.y - 15.0, r.w + 40.0, 12.0), plug::DIM, "MIX");
         ui.c.text_center(CAPTION, Rect::new(r.x - 30.0, r.bottom() + 4.0, r.w + 60.0, 12.0), brand::TEXT, &val);
     }
@@ -1360,7 +1360,7 @@ fn spectral_panel(ui: &mut Ui, a: &AmpUi, lay: &Layout) {
     let (p, bx, parts) = spectral_parts(lay, a);
     ui.hit(p, Target::AmpPanel);
     lemon::outlined(ui.c, p.outset(1.0), 11.0, Color::rgb(0x111111), plug::PANEL_LINE);
-    lemon::plug_panel(ui.c, p);
+    lemon::hardware_panel(ui.c, p, lemon::hardware_identity("TESLA"));
     let title = if a.eq.is_some() {
         "Equalize"
     } else if a.blur.is_some() {
@@ -1453,7 +1453,7 @@ fn spectral_panel(ui: &mut Ui, a: &AmpUi, lay: &Layout) {
                 ui.hit(r, t);
                 let s = ui.state(r, t, false);
                 let (v, centred, cap, val) = spectral_knob(a, ctl);
-                lemon::dial(ui.c, r.cx(), r.cy(), r.w / 2.0, 4.0, v, centred, brand::MAIN, s);
+                lemon::hardware_dial(ui.c, r.cx(), r.cy(), r.w / 2.0, 4.0, v, centred, brand::MAIN, s, lemon::hardware_identity("TESLA"));
                 ui.c.text_center(CAPTION, Rect::new(r.x - 20.0, r.y - 15.0, r.w + 40.0, 12.0), plug::DIM, cap);
                 ui.c.text_center(CAPTION, Rect::new(r.x - 20.0, r.bottom() + 4.0, r.w + 40.0, 12.0), brand::TEXT, &val);
             }
@@ -1500,7 +1500,7 @@ fn amp_panel(ui: &mut Ui, a: &AmpUi, lay: &Layout) {
     let (p, parts) = amp_parts(lay);
     ui.hit(p, Target::AmpPanel);
     lemon::outlined(ui.c, p.outset(1.0), 11.0, Color::rgb(0x111111), plug::PANEL_LINE);
-    lemon::plug_panel(ui.c, p);
+    lemon::hardware_panel(ui.c, p, lemon::hardware_identity("TESLA"));
     ui.c.text(TITLE, p.x + 12.0, p.y + 7.0, brand::TEXT, "Amp");
     lemon::plug_well(ui.c, Rect::new(p.x + 8.0, p.y + 30.0, p.w - 16.0, p.h - 74.0), 7.0);
     for (ctl, r) in parts {
@@ -1510,7 +1510,7 @@ fn amp_panel(ui: &mut Ui, a: &AmpUi, lay: &Layout) {
         match ctl {
             AmpCtl::Pan | AmpCtl::Sep => {
                 let v = if ctl == AmpCtl::Pan { a.amp.pan } else { a.amp.sep };
-                lemon::dial(ui.c, r.cx(), r.cy(), r.w / 2.0, 4.0, (v + 1.0) / 2.0, true, brand::MAIN, st);
+                lemon::hardware_dial(ui.c, r.cx(), r.cy(), r.w / 2.0, 4.0, (v + 1.0) / 2.0, true, brand::MAIN, st, lemon::hardware_identity("TESLA"));
                 if ctl == AmpCtl::Sep {
                     ui.c.text_center(CAPTION, Rect::new(r.x - 30.0, r.bottom() + 4.0, r.w + 60.0, 12.0), plug::DIM, "STEREO SEP");
                 }
@@ -1809,7 +1809,7 @@ pub struct HintCtx {
 fn ml_stretch_panel(ui:&mut Ui,a:&crate::stretch::Panel,lay:&Layout){
     ui.c.fill_rect(Rect::new(0.,0.,lay.w,lay.h),plug::BG.with_alpha(180));
     let p=Rect::new((lay.w-400.)/2.,(lay.h-226.)/2.,400.,226.);
-    ui.hit(p,Target::Stretch(255));lemon::plug_panel(ui.c,p);
+    ui.hit(p,Target::Stretch(255));lemon::hardware_panel(ui.c, p, lemon::hardware_identity("TESLA"));
     ui.c.text(TITLE,p.x+16.,p.y+12.,brand::TEXT,"Time stretch / pitch shift");
     ui.c.text(CAPTION,p.x+16.,p.y+38.,plug::DIM,"SIGNALSMITH • INDEPENDENT DURATION AND PITCH");
     for (y,label,value,minus,edit,plus) in [(p.y+62.,"DURATION",format!("{:.1}%",a.percent),0,1,2),(p.y+106.,"PITCH",format!("{:+.2} semitones",a.semitones),3,4,5)]{
@@ -1828,7 +1828,7 @@ fn ml_stretch_panel(ui:&mut Ui,a:&crate::stretch::Panel,lay:&Layout){
 
 fn cleanup_panel(ui:&mut Ui,a:&crate::cleanup::Panel,lay:&Layout){
  ui.c.fill_rect(Rect::new(0.,0.,lay.w,lay.h),plug::BG.with_alpha(210));
- let p=Rect::new((lay.w-620.)/2.,(lay.h-310.)/2.,620.,310.);ui.hit(p,Target::Cleanup(255));lemon::plug_panel(ui.c,p);
+ let p=Rect::new((lay.w-620.)/2.,(lay.h-310.)/2.,620.,310.);ui.hit(p,Target::Cleanup(255));lemon::hardware_panel(ui.c, p, lemon::hardware_identity("TESLA"));
  ui.c.text(Font::new(18).bold(),p.x+18.,p.y+14.,brand::MAIN,"Clean up audio");
  ui.c.text(SMALL,p.x+18.,p.y+42.,plug::DIM,if a.linked{"Apply to track replaces this clip only. Rendered tuning/timing stays baked."}else{"Reduce steady hiss, hum and background noise. Preview before applying."});
  let enabled=!a.busy&&!a.awaiting;

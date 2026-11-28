@@ -270,7 +270,7 @@ impl Ui<'_, '_> {
 pub fn paint(c: &mut Canvas, m: &Model, st: &ViewState, hint: &str) -> Vec<Hit> {
     let mut ui = Ui { c, m, st, hits: Vec::new() };
     ui.c.begin_frame(None);
-    ui.c.clear(BG);
+    lemon::hardware_background(ui.c, Rect::new(0., 0., W as f32, H as f32), lemon::hardware_identity("SMITH"));
     if st.info {
         info(&mut ui);
         return ui.hits;
@@ -317,7 +317,7 @@ fn knob(ui: &mut Ui, f: Field, cx: f32, cy: f32, r: f32) {
     let t = Target::Knob(f);
     let look = Look::hover(ui.hot(hr, &t));
     let v = ctl::shown(ui.m.st, f);
-    lemon::dial(ui.c, cx, cy, r, w, ctl::norm(f, v), ctl::is_bipolar(f), ACCENT, look);
+    lemon::hardware_dial(ui.c, cx, cy, r, w, ctl::norm(f, v), ctl::is_bipolar(f), ACCENT, look, lemon::hardware_identity("SMITH"));
     ui.hit(hr, t);
 }
 
@@ -441,7 +441,7 @@ fn triangle_right(ui: &mut Ui, x: f32, y: f32, col: Color) {
 // The top band
 
 fn master(ui: &mut Ui) {
-    lemon::plug_panel(ui.c, MASTER);
+    lemon::hardware_panel(ui.c, MASTER, lemon::hardware_identity("SMITH"));
     let look = FaderLook { long: 6.0, short: 4.0, lit: None };
     let (top, bot) = (8.0, 66.0);
     fader(ui, Field::Int(LEVEL), 21.0, top, bot, FaderLook { lit: Some(ACCENT), ..look });
@@ -470,7 +470,7 @@ pub fn pad_values(x: f32, y: f32) -> (i32, i32) {
 }
 
 fn modulation(ui: &mut Ui) {
-    lemon::plug_panel(ui.c, MODS);
+    lemon::hardware_panel(ui.c, MODS, lemon::hardware_identity("SMITH"));
     lemon::plug_well(ui.c, PAD, 6.0);
     for k in 1..4 {
         let col = if k == 2 { GRID_HEAVY } else { GRID_LIGHT };
@@ -535,7 +535,7 @@ fn round_buttons(ui: &mut Ui) {
 // The sound cards
 
 fn timbre(ui: &mut Ui) {
-    lemon::plug_panel(ui.c, TIMBRE);
+    lemon::hardware_panel(ui.c, TIMBRE, lemon::hardware_identity("SMITH"));
     let end = ui.title(11.0, ROW_TITLE, "TIMBRE");
     // A bell: Ogun's mark for the harmonics' ring.
     let (bx, by) = ((end + 8.0).max(56.0), ROW_TITLE);
@@ -564,7 +564,7 @@ fn timbre(ui: &mut Ui) {
 }
 
 fn unison(ui: &mut Ui) {
-    lemon::plug_panel(ui.c, UNISON);
+    lemon::hardware_panel(ui.c, UNISON, lemon::hardware_identity("SMITH"));
     let end = ui.title(245.0, ROW_TITLE, "UNISON");
     // Voices around a centre: )|(
     let (ix, iy) = ((end + 8.0).max(293.0), ROW_TITLE);
@@ -582,7 +582,7 @@ fn unison(ui: &mut Ui) {
 }
 
 fn filter(ui: &mut Ui) {
-    lemon::plug_panel(ui.c, FILTER);
+    lemon::hardware_panel(ui.c, FILTER, lemon::hardware_identity("SMITH"));
     ui.title(410.0, ROW_TITLE, "FILTER");
     for (k, l) in ["LP", "BP", "BS", "HP"].into_iter().enumerate() {
         cell(ui, Field::Int(F_TYPE), k as i32, 475.0 + 22.0 * k as f32, 109.0, l);
@@ -618,7 +618,7 @@ fn menu_box(ui: &mut Ui, r: Rect, t: Target, text: &str) {
 }
 
 fn editor_card(ui: &mut Ui) {
-    lemon::plug_panel(ui.c, EDITOR);
+    lemon::hardware_panel(ui.c, EDITOR, lemon::hardware_identity("SMITH"));
     let t = ui.st.target.min(TARGETS - 1);
     menu_box(ui, TARGET_BOX, Target::TargetBox, TARGET_NAMES[t]);
     // From the target to its part.
@@ -960,7 +960,7 @@ pub fn eq_type_box(b: usize) -> Rect {
 }
 
 fn eq(ui: &mut Ui) {
-    lemon::plug_panel(ui.c, EQ);
+    lemon::hardware_panel(ui.c, EQ, lemon::hardware_identity("SMITH"));
     lemon::plug_well(ui.c, edges(449.0, 553.0, 254.0, 276.0), 5.0);
     ui.title(452.0, 265.0, "EQ");
     let look = FaderLook { long: 6.0, short: 4.0, lit: None };
@@ -1005,7 +1005,7 @@ fn fx_fader(ui: &mut Ui, f: usize, x: f32, label: &str) {
 }
 
 fn chorus(ui: &mut Ui) {
-    lemon::plug_panel(ui.c, CHORUS);
+    lemon::hardware_panel(ui.c, CHORUS, lemon::hardware_identity("SMITH"));
     let base = crate::state::CHORUS;
     ui.title(6.0, FX_TITLE, "CHORUS");
     stacked_box(ui, 5.0, 32.0, Field::Int(base), "ORD");
@@ -1015,7 +1015,7 @@ fn chorus(ui: &mut Ui) {
 }
 
 fn delay(ui: &mut Ui) {
-    lemon::plug_panel(ui.c, DELAY);
+    lemon::hardware_panel(ui.c, DELAY, lemon::hardware_identity("SMITH"));
     let base = crate::state::DELAY;
     ui.title(187.0, FX_TITLE, "DELAY");
     lamp(ui, Field::Flag(Flag::DelayOn), 273.0, FX_TITLE, "ON", true, 14.0);
@@ -1043,7 +1043,7 @@ fn delay(ui: &mut Ui) {
 }
 
 fn reverb(ui: &mut Ui) {
-    lemon::plug_panel(ui.c, REVERB);
+    lemon::hardware_panel(ui.c, REVERB, lemon::hardware_identity("SMITH"));
     let base = crate::state::REVERB;
     ui.title(347.0, FX_TITLE, "REVERB");
     lamp(ui, Field::Flag(Flag::ReverbOn), 495.0, FX_TITLE, "ON", true, 14.0);

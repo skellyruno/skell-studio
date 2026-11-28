@@ -473,6 +473,19 @@ pub fn hardware_identity(word: &str) -> HardwareFace {
         "DELAY" => (0xe2b376, 0x2e281d, 0x443927, 3),
         "REVERB" => (0x91cbb9, 0x1c302e, 0x2a443d, 5),
         "LIMITER" => (0xf3b2aa, 0x332425, 0x463334, 4),
+        "CITRUS" => (0xdcba93, 0x30291f, 0x443a30, 1),
+        "TRIO" => (0xbcd2f0, 0x1c2735, 0x2d394c, 2),
+        "CHOP" => (0xf2c6a0, 0x302522, 0x49332c, 3),
+        "DROP" => (0xb6e7e7, 0x192c30, 0x284148, 5),
+        "DRUM SAMPLER" => (0xf5c49f, 0x32281e, 0x483a2d, 3),
+        "SAMPLER" => (0xafccae, 0x202b25, 0x2f4035, 1),
+        "SLICER" => (0xf1b9d0, 0x30232d, 0x453247, 4),
+        "PRESS" => (0xe4c69b, 0x2b2821, 0x413a30, 1),
+        "PULP" => (0xd8e6a0, 0x292d20, 0x3b452b, 4),
+        "SMITH" => (0xc8b9f0, 0x27243a, 0x39324c, 2),
+        "TESLA" => (0xa0d8fb, 0x202b3c, 0x2d4054, 5),
+        "COMPRESSOR" => (0xf6bdad, 0x352928, 0x493735, 1),
+        "TUNE" => (0xa6f0d4, 0x1d3027, 0x2c4738, 2),
         _ => return HardwareFace { accent: brand::MAIN, background: plug::BG, panel: plug::PANEL, trim: 0 },
     };
     HardwareFace { accent: Color::rgb(accent), background: Color::rgb(background), panel: Color::rgb(panel), trim }
@@ -541,7 +554,7 @@ mod hardware_identity_tests {
     use super::*;
     #[test]
     fn stock_faces_are_distinct_and_have_a_legacy_fallback() {
-        let words = ["BALANCE", "CHORUS", "FAST DISTORTION", "FILTER", "FLANGER", "FORMULA CONTROLLER", "PEAK CONTROLLER", "PHASER", "SOFT CLIPPER", "STEREO ENHANCER", "STEREO SHAPER", "TRANSIENT PROCESSOR", "VOCODER", "TAPE", "HALL", "DELAY", "REVERB", "LIMITER"];
+        let words = ["BALANCE", "CHORUS", "FAST DISTORTION", "FILTER", "FLANGER", "FORMULA CONTROLLER", "PEAK CONTROLLER", "PHASER", "SOFT CLIPPER", "STEREO ENHANCER", "STEREO SHAPER", "TRANSIENT PROCESSOR", "VOCODER", "TAPE", "HALL", "DELAY", "REVERB", "LIMITER", "CITRUS", "TRIO", "CHOP", "DROP", "DRUM SAMPLER", "SAMPLER", "SLICER", "PRESS", "PULP", "SMITH", "TESLA", "COMPRESSOR", "TUNE"];
         for (i, word) in words.iter().enumerate() {
             let face = hardware_identity(word);
             assert!((1..=5).contains(&face.trim), "{word}");
@@ -556,6 +569,91 @@ mod hardware_identity_tests {
         assert_eq!(unknown.trim, 0);
         assert_eq!(unknown.accent, brand::MAIN);
     }
+
+    #[test]
+    fn hardware_controls_paint_at_common_dpi_scales() {
+        for scale in [1.0f32, 1.25, 1.5, 2.0] {
+            let face = hardware_identity("COMPRESSOR");
+            let mut c = Canvas::new((180.0*scale).ceil() as u32,(100.0*scale).ceil() as u32,scale).unwrap();
+            c.begin_frame(None);
+            hardware_background(&mut c,Rect::new(0.,0.,180.,100.),face);
+            hardware_panel(&mut c,Rect::new(4.,4.,172.,92.),face);
+            let before = c.pixmap.data().to_vec();
+            hardware_dial(&mut c,30.,45.,20.,3.,0.7,false,face.accent,State::NORMAL,face);
+            hardware_toggle(&mut c,75.,45.,true,State::NORMAL,face);
+            hardware_fader_cap(&mut c,120.,45.,face.accent,State::NORMAL);
+            assert_ne!(c.pixmap.data(), before.as_slice());
+        }
+    }
+}
+
+
+/// Material-specific control cap, preserving the existing sweep and hit target.
+#[allow(clippy::too_many_arguments)]
+pub fn hardware_dial(c: &mut Canvas, cx: f32, cy: f32, r: f32, w: f32, value: f32, bipolar: bool, arc: Color, st: State, face: HardwareFace) {
+    let v = if value.is_finite() { value.clamp(0.0, 1.0) } else { 0.0 };
+    let d = r - w - 1.5;
+    if face.trim == 0 || r < 13.0 || d <= 4.0 {
+        dial(c, cx, cy, r, w, v, bipolar, arc, st);
+        return;
+    }
+    let (start, sweep) = (0.75 * PI, 1.5 * PI);
+    let a = start + sweep * v;
+    let origin = if bipolar { start + sweep * 0.5 } else { start };
+    let ring = r - w * 0.5;
+    c.arc(cx, cy, ring, start, sweep, w, plug::TRACK);
+    if !st.disabled && (a-origin).abs() > 0.01 {
+        let color = if st.hover || st.pressed { arc.mix(Color::rgb(0xffffff), 0.2) } else { arc };
+        c.arc(cx, cy, ring, origin.min(a), (a-origin).abs(), w, color);
+    }
+    let cap = match face.trim {
+        1 => Color::rgb(0x676761),
+        2 => Color::rgb(0x48505a),
+        3 => Color::rgb(0x44403e),
+        4 => Color::rgb(0x62635a),
+        _ => Color::rgb(0x39454b),
+    }.mix(face.panel, 0.22);
+    let lit = (st.hover || st.pressed) && !st.disabled;
+    c.fill_circle(cx,cy,d,Color::rgb(0x141719));
+    let inner = d-0.9;
+    c.fill_rect_gradient(Rect::new(cx-inner,cy-inner,2.0*inner,2.0*inner),cap.shade(if lit {0.22} else {0.12}),cap.shade(-0.28),inner);
+    if d >= 8.0 {
+        let detail = Color::rgb(0xe1e4e5).with_alpha(if st.disabled {24} else {67});
+        match face.trim {
+            1 | 2 => c.stroke_circle(cx,cy,d-2.0,0.8,detail),
+            3 => for i in 0..12 {
+                let t = i as f32 * PI / 6.0;
+                c.line(cx+(d-3.0)*t.cos(),cy+(d-3.0)*t.sin(),cx+(d-1.2)*t.cos(),cy+(d-1.2)*t.sin(),0.8,detail);
+            },
+            4 => for i in 0..7 {
+                let t = start+sweep*i as f32/6.0;
+                c.line(cx+(d-3.0)*t.cos(),cy+(d-3.0)*t.sin(),cx+(d-1.3)*t.cos(),cy+(d-1.3)*t.sin(),0.7,detail);
+            },
+            _ => c.stroke_circle(cx,cy,d*0.56,0.8,detail),
+        }
+    }
+    let pointer = if st.disabled { plug::FAINT } else { Color::rgb(0xf0efeb) };
+    let (p0,p1) = (d*0.25,(d-1.5).max(1.0));
+    c.line(cx+p0*a.cos(),cy+p0*a.sin(),cx+p1*a.cos(),cy+p1*a.sin(),(d*0.22).clamp(1.4,2.2),pointer);
+}
+
+/// Recessed mechanical selector: same footprint and state as the legacy toggle.
+pub fn hardware_toggle(c: &mut Canvas, cx: f32, cy: f32, on: bool, st: State, face: HardwareFace) {
+    if face.trim == 0 || st.disabled { toggle(c,cx,cy,on,st); return; }
+    let r = Rect::new(cx-6.0,cy-6.0,12.0,12.0);
+    let cap = if st.pressed { Color::rgb(0x303638) } else if st.hover { Color::rgb(0x656b6a) } else { Color::rgb(0x4c5252) };
+    c.fill_rect_gradient(r,cap.shade(0.12),cap.shade(-0.24),3.0);
+    c.stroke_rrect(r.inset(0.5),3.0,1.0,Color::rgb(0x16191a));
+    c.fill_rrect(Rect::new(cx-3.0,cy-2.0,6.0,4.0),1.0,if on {face.accent} else {Color::rgb(0x242829)});
+}
+
+/// Metal fader cap: the caller's color retains its signal/channel meaning.
+pub fn hardware_fader_cap(c: &mut Canvas, x: f32, y: f32, color: Color, st: State) {
+    let r = Rect::new(x-9.0,y-5.0,18.0,10.0);
+    let cap = if st.disabled {Color::rgb(0x383b3b)} else if st.hover || st.pressed {Color::rgb(0x777d7e)} else {Color::rgb(0x5d6365)};
+    c.fill_rect_gradient(r,cap.shade(0.16),cap.shade(-0.25),2.0);
+    c.stroke_rrect(r.inset(0.5),2.0,1.0,Color::rgb(0x17191a));
+    c.fill_rect(Rect::new(x-6.0,y-0.5,12.0,1.0),if st.disabled {plug::FAINT} else {color});
 }
 
 /// Greys out a panel (`plug_panel`) whose controls do nothing yet: the editor background over it, at the strength of

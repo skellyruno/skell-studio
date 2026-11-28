@@ -239,7 +239,7 @@ pub fn file_name(path: &str) -> &str {
 pub fn paint(c: &mut Canvas, t: &Palette, st: &ViewState, look: &Look, hint: &str) -> Vec<Hit> {
     let mut ui = Ui { c, t, st, hits: Vec::new() };
     ui.c.begin_frame(None);
-    ui.c.clear(plug::BG);
+    lemon::hardware_background(ui.c, Rect::new(0., 0., W as f32, H as f32), lemon::hardware_identity("DRUM SAMPLER"));
     header(&mut ui, hint);
     grid(&mut ui, look);
     let pads = look.state.pads();
@@ -338,7 +338,7 @@ fn grid(ui: &mut Ui, look: &Look) {
 
 /// A card with its title centred in a band and a line under the band.
 fn titled(ui: &mut Ui, r: Rect, title: &str) {
-    lemon::plug_panel(ui.c, r);
+    lemon::hardware_panel(ui.c, r, lemon::hardware_identity("DRUM SAMPLER"));
     ui.c.fill_rect(Rect::new(r.x + 1.0, r.y + BAND, r.w - 2.0, 1.0), plug::PANEL_LINE);
     ui.c.text_center(SMALL.bold(), Rect::new(r.x, r.y, r.w, BAND), plug::DIM, title);
 }
@@ -367,7 +367,7 @@ fn knob(ui: &mut Ui, cx: f32, cy: f32, f: Field, v: Option<i32>, caption: &str) 
     kst.disabled = v.is_none();
     let (lo, hi) = f.range();
     let norm = v.map_or(0.0, |v| (v.clamp(lo, hi) - lo) as f32 / (hi - lo) as f32);
-    lemon::dial(ui.c, cx, cy, KNOB_R, 2.8, norm, f.bipolar(), brand::MAIN, kst);
+    lemon::hardware_dial(ui.c, cx, cy, KNOB_R, 2.8, norm, f.bipolar(), brand::MAIN, kst, lemon::hardware_identity("DRUM SAMPLER"));
     inst::caption(ui.c, ui.t, cx, cy + KNOB_R + 8.0, caption, v.is_none());
     ui.hit(hr, t);
 }

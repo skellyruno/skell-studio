@@ -217,7 +217,7 @@ impl Ui<'_> {
 pub fn paint(c: &mut Canvas, m: &Model, st: &ViewState, hint: &str) -> Vec<Hit> {
     let mut ui = Ui { c, m, st, hits: Vec::new() };
     ui.c.begin_frame(None);
-    ui.c.clear(BG);
+    lemon::hardware_background(ui.c, Rect::new(0., 0., W as f32, H as f32), lemon::hardware_identity("PRESS"));
     if st.info {
         info(&mut ui);
         return ui.hits;
@@ -238,7 +238,7 @@ pub fn paint(c: &mut Canvas, m: &Model, st: &ViewState, hint: &str) -> Vec<Hit> 
 // Widgets
 
 fn panel(ui: &mut Ui, r: Rect) {
-    lemon::plug_panel(ui.c, r);
+    lemon::hardware_panel(ui.c, r, lemon::hardware_identity("PRESS"));
 }
 
 /// A card with its title centred in a header band and a line under the band.
@@ -272,7 +272,7 @@ fn knob(ui: &mut Ui, k: usize, cx: f32, cy: f32, label: &str, cap_y: f32) {
     let v = ctl::shown(ui.m.st, k);
     // The low cut's "off" sits at the knob's start, greyed.
     let off = k == P_LOW_CUT && v < 0;
-    lemon::dial(ui.c, cx, cy, r, w, ctl::norm(k, v), ctl::bipolar(k), if off { OFF } else { ACCENT }, look);
+    lemon::hardware_dial(ui.c, cx, cy, r, w, ctl::norm(k, v), ctl::bipolar(k), if off { OFF } else { ACCENT }, look, lemon::hardware_identity("PRESS"));
     ui.label(SMALL, cx, cap_y, DIM, label);
     ui.hit(hr, t);
 }

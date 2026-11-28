@@ -442,6 +442,18 @@ fn display(ui: &mut Ui, look: &Look) {
             ui.c.fill_rect(Rect::new(x, y, 1.0, bot - y), brand::MAIN.with_alpha(220));
         }
     }
+    // Peak outlines use the existing measured history, with no new telemetry.
+    if n > 1 {
+        let start = cols.len() - n;
+        if show_in {
+            let points: Vec<_> = (0..n).map(|i| (x_of(i), level_y(cols[start + i].input))).collect();
+            ui.c.polyline(&points, 1.0, LAVENDER.with_alpha(220));
+        }
+        if show_out {
+            let points: Vec<_> = (0..n).map(|i| (x_of(i), level_y(cols[start + i].output))).collect();
+            ui.c.polyline(&points, 1.2, brand::MAIN);
+        }
+    }
     if show_env && n > 1 {
         let start = cols.len() - n;
         let level: Vec<(f32, f32)> = (0..n).map(|i| (x_of(i), level_y(cols[start + i].level))).collect();

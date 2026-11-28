@@ -254,7 +254,7 @@ fn knob(ui: &mut Ui, id: &str, cx: f32, cy: f32, r: f32, cap: &str, bipolar: boo
     let target = Target::Knob(id.into());
     let hr = Rect::new(cx - r - 3.0, cy - r - 3.0, 2.0 * r + 6.0, 2.0 * r + 6.0);
     let st = ui.state(hr, &target, disabled);
-    lemon::dial(ui.c, cx, cy, r, if r > SMALL { 3.2 } else { 2.8 }, ui.m.norm(id), bipolar, lemon::hardware_identity("DELAY").accent, st);
+    lemon::hardware_dial(ui.c, cx, cy, r, if r > SMALL { 3.2 } else { 2.8 }, ui.m.norm(id), bipolar, lemon::hardware_identity("DELAY").accent, st, lemon::hardware_identity("DELAY"));
     caption(ui, cx, cy + r + 7.0, cap, disabled, boxed);
     ui.hit(hr, target);
 }
@@ -299,7 +299,7 @@ fn fader(ui: &mut Ui, id: &str, cap: &str) {
     if FADER_BOT - y > 1.0 {
         ui.c.fill_rrect(Rect::span(cx - 1.0, cx + 1.0, y, FADER_BOT), 1.0, brand::MAIN.with_alpha(170));
     }
-    keq::handle(ui.c, cx, y.round(), brand::MAIN, st);
+    lemon::hardware_fader_cap(ui.c, cx, y.round(), brand::MAIN, st);
     caption(ui, cx, FADER_BOT + 14.0, cap, false, false);
     ui.hit(hr, target);
 }

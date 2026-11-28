@@ -185,7 +185,7 @@ fn knob(ui: &mut Ui, id: &str, cx: f32, cy: f32, caption: &str) {
     let target = Target::Knob(id.into());
     let hr = Rect::new(cx - 22.0, cy - 22.0, 44.0, 44.0);
     let st = ui.state(hr, &target);
-    lemon::dial(ui.c, cx, cy, 19.0, 2.8, ui.m.norm(id), id == "sep", lemon::hardware_identity("REVERB").accent, st);
+    lemon::hardware_dial(ui.c, cx, cy, 19.0, 2.8, ui.m.norm(id), id == "sep", lemon::hardware_identity("REVERB").accent, st, lemon::hardware_identity("REVERB"));
     inst::caption(ui.c, ui.t, cx, cy + CAPTION_DY, caption, false);
     ui.hit(hr, target);
 }
@@ -219,7 +219,7 @@ fn fader(ui: &mut Ui, id: &str, cx: f32, caption: &str) {
     if FADER_BOT - y > 1.0 {
         ui.c.fill_rrect(Rect::span(cx - 1.0, cx + 1.0, y, FADER_BOT), 1.0, brand::MAIN.with_alpha(170));
     }
-    keq::handle(ui.c, cx, y.round(), brand::MAIN, st);
+    lemon::hardware_fader_cap(ui.c, cx, y.round(), brand::MAIN, st);
     inst::caption(ui.c, ui.t, cx, FADER_BOT + 14.0, caption, false);
     ui.hit(hr, target);
 }

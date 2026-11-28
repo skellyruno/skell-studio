@@ -486,6 +486,7 @@ pub fn hardware_identity(word: &str) -> HardwareFace {
         "TESLA" => (0xa0d8fb, 0x202b3c, 0x2d4054, 5),
         "COMPRESSOR" => (0xf6bdad, 0x352928, 0x493735, 1),
         "TUNE" => (0xa6f0d4, 0x1d3027, 0x2c4738, 2),
+        "BEAT" => (0xb8e1a5, 0x202a2c, 0x344044, 4),
         _ => return HardwareFace { accent: brand::MAIN, background: plug::BG, panel: plug::PANEL, trim: 0 },
     };
     HardwareFace { accent: Color::rgb(accent), background: Color::rgb(background), panel: Color::rgb(panel), trim }
@@ -554,7 +555,7 @@ mod hardware_identity_tests {
     use super::*;
     #[test]
     fn stock_faces_are_distinct_and_have_a_legacy_fallback() {
-        let words = ["BALANCE", "CHORUS", "FAST DISTORTION", "FILTER", "FLANGER", "FORMULA CONTROLLER", "PEAK CONTROLLER", "PHASER", "SOFT CLIPPER", "STEREO ENHANCER", "STEREO SHAPER", "TRANSIENT PROCESSOR", "VOCODER", "TAPE", "HALL", "DELAY", "REVERB", "LIMITER", "CITRUS", "TRIO", "CHOP", "DROP", "DRUM SAMPLER", "SAMPLER", "SLICER", "PRESS", "PULP", "SMITH", "TESLA", "COMPRESSOR", "TUNE"];
+        let words = ["BALANCE", "CHORUS", "FAST DISTORTION", "FILTER", "FLANGER", "FORMULA CONTROLLER", "PEAK CONTROLLER", "PHASER", "SOFT CLIPPER", "STEREO ENHANCER", "STEREO SHAPER", "TRANSIENT PROCESSOR", "VOCODER", "TAPE", "HALL", "DELAY", "REVERB", "LIMITER", "CITRUS", "TRIO", "CHOP", "DROP", "DRUM SAMPLER", "SAMPLER", "SLICER", "PRESS", "PULP", "SMITH", "TESLA", "COMPRESSOR", "TUNE", "BEAT"];
         for (i, word) in words.iter().enumerate() {
             let face = hardware_identity(word);
             assert!((1..=5).contains(&face.trim), "{word}");

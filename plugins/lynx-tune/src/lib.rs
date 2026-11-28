@@ -144,7 +144,11 @@ pub const SPEC: &Spec = &Spec {
     blank: None,
     locate: None,
     size: (1100, 240),
-    cards: &[Card { x0: 8.0, x1: 1092.0, y0: 22.0, y1: 180.0, heading: "PITCH CORRECTION" }],
+    cards: &[
+        Card { x0: 8.0, x1: 273.0, y0: 22.0, y1: 180.0, heading: "KEY & SCALE" },
+        Card { x0: 281.0, x1: 817.0, y0: 22.0, y1: 180.0, heading: "CORRECTION & FORMANT" },
+        Card { x0: 825.0, x1: 1092.0, y0: 22.0, y1: 180.0, heading: "OUTPUT & RANGE" },
+    ],
     controls: &CONTROLS,
     display: None,
     mark: Mark { x: 1088.0, y: 226.0, anchor: 1.0, stacked: false },

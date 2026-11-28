@@ -1358,7 +1358,7 @@ mod tests {
             let (px, w) = pixels(&mut l, 1.0);
             let logo = l.hits.iter().find(|h| h.t == Target::Logo).unwrap().r;
             // The wordmark's ink: anything but the background in its rows.
-            let ink = |x: usize| (logo.y as usize..logo.bottom() as usize).any(|y| px[y * w + x] != 0x2b2b2b);
+            let ink = |x: usize| (logo.y as usize..logo.bottom() as usize).any(|y| px[y * w + x] != px[y * w]);
             let last = (0..w).rev().find(|&x| ink(x)).unwrap();
             assert_eq!(last, w - 7, "{}", spec.name);
         }
@@ -1422,6 +1422,8 @@ mod tests {
             let mut l = logic(spec);
             l.hint = format!("{}: {}", spec.settings[0].name, l.vals.text(spec.settings[0].id));
             save(&mut l, &format!("{name}_default"), 1.0);
+            save(&mut l, &format!("{name}_default_125pct"), 1.25);
+            save(&mut l, &format!("{name}_default_150pct"), 1.5);
             save(&mut l, &format!("{name}_default_x2"), 2.0);
             for (id, v) in values {
                 l.vals.edit_plain(id, *v as f32);
@@ -1430,6 +1432,7 @@ mod tests {
                 l.typed("formula", "a+Sin(SongTime*Pi/4)*b*0.5");
             }
             save(&mut l, &format!("{name}_set"), 1.0);
+            save(&mut l, &format!("{name}_set_x2"), 2.0);
         }
     }
 }

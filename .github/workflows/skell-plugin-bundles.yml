@@ -68,11 +68,15 @@ jobs:
           $env:SKELL_DSP_METRICS_PATH = Join-Path $shotDir "BEAT_DSP_METRICS.txt"
           cargo test --locked -p lemon-limiter -p lemon-delay -p lemon-reverb -p lemon-hall -p lemon-parametric-eq-2 -p press -p gross-beat -p fruity-compressor -p lynx-tune
 
+      - name: Test shared hardware controls and stock editor interactions
+        shell: pwsh
+        run: cargo test --locked -p os-ui -p lemon-small-fx --lib
+
       - name: Verify FLP container compatibility on release-candidate commits
         shell: pwsh
         run: cargo test --locked -p os-flp --lib
 
-      - name: Render stock effects at native and 200 percent scale
+      - name: Render stock effects at native, 125, 150 and 200 percent scale
         shell: pwsh
         run: |
           $env:SMALLFX_PNG = Join-Path $env:GITHUB_WORKSPACE "target/skell-plugin-shots"

@@ -341,10 +341,10 @@ impl Extension for BeatEditorExtension {
         let time_color = brand::MAIN;
         let volume_color = Color::rgb(0x61c9e7);
         let accent = if ui.kind == 0 { time_color } else { volume_color };
-        let body = Color::rgb(0x0c1418);
-        let tile = Color::rgb(0x19252b);
-        let inactive = Color::rgb(0x26333a);
-        let muted = Color::rgb(0xa3bbc0);
+        let body = Color::rgb(0x111c20);
+        let tile = Color::rgb(0x203039);
+        let inactive = Color::rgb(0x2c3b42);
+        let muted = Color::rgb(0xb6cbce);
         let text = brand::TEXT;
         let grid_line = Color::rgb(0x29404b);
         let dark = Color::rgb(0x091014);

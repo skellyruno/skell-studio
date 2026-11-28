@@ -100,6 +100,7 @@ struct Ui<'a> {
     st: &'a ViewState,
     hits: Vec<Hit>,
     face: skell::HardwareFace,
+    word: &'a str,
 }
 
 impl Ui<'_> {
@@ -122,7 +123,7 @@ pub fn values(spec: &Spec, m: &dyn Model) -> [i32; MAX] {
 /// corner.
 pub fn paint(spec: &Spec, c: &mut Canvas, t: &Palette, m: &dyn Model, st: &ViewState, hint: &str) -> Vec<Hit> {
     let face = skell::hardware_identity(spec.word);
-    let mut ui = Ui { c, t, m, st, hits: Vec::new(), face };
+    let mut ui = Ui { c, t, m, st, hits: Vec::new(), face, word: spec.word };
     ui.c.begin_frame(None);
     skell::hardware_background(ui.c, Rect::new(0.0, 0.0, spec.size.0 as f32, spec.size.1 as f32), face);
     for card in spec.cards {
@@ -175,10 +176,10 @@ pub fn paint(spec: &Spec, c: &mut Canvas, t: &Palette, m: &dyn Model, st: &ViewS
     match (spec.hint, &spec.display) {
         (Some(mut well), _) => {
             if well.y < mark.bottom() && mark.y < well.bottom() && well.right() > mark.x - 16.0 {
-                well = Rect::span(well.x, mark.x - 16.0, well.y, well.bottom());
+                well.w = (mark.x - 16.0 - well.x).max(0.0);
             }
-            skell::plug_well(ui.c, well, 6.0);
-            if !hint.is_empty() {
+            if well.w >= 24.0 { skell::plug_well(ui.c, well, 6.0); }
+            if !hint.is_empty() && well.w >= 24.0 {
                 let hint = fitted(ui.c, HINT, hint, well.w - 16.0);
                 ui.c.text_clip(HINT, well.x + 8.0, (well.cy() - lh / 2.0).round(), well.w - 16.0, brand::TEXT, &hint);
             }
@@ -303,21 +304,54 @@ fn shape(ui: &mut Ui, id: &str, cx: f32, cy: f32, (lo, hi): (i32, i32)) {
 /// the top right and the value text under it. The whole tile turns the dial.
 fn tile(ui: &mut Ui, id: &str, r: Rect, caption: &str) {
     skell::hardware_panel(ui.c, r, ui.face);
-    let rad = ((r.h - 14.0) / 2.0).min(17.0);
-    let (cx, cy) = (r.x + 8.0 + rad, r.cy());
     let target = Target::Knob(id.into());
     let hr = Rect::span(r.x + 2.0, r.right() - 2.0, r.y + 2.0, r.bottom() - 2.0);
     let st = ui.state(hr, &target);
-    skell::hardware_dial(ui.c, cx, cy, rad, 2.8, ui.m.norm(id), false, ui.face.accent, st, ui.face);
-    let x = cx + rad + 10.0;
-    let band = Rect::span(x, r.right() - 7.0, r.y + 6.0, r.y + 21.0);
-    skell::field(ui.c, band, State::NORMAL);
-    let lh = ui.c.line_height(LABEL);
-    let w = skell::spaced_width(ui.c, LABEL, caption, 1.0);
-    skell::spaced(ui.c, LABEL, (band.cx() - w / 2.0).round(), (band.cy() - lh / 2.0).round(), plug::DIM, caption, 1.0);
+    let value = ui.m.norm(id);
+    let rad = ((r.h - 14.0) / 2.0).min(17.0);
     let text = ui.m.text(id);
-    let vh = ui.c.line_height(VALUE);
-    ui.c.text_clip(VALUE, x + 4.0, (r.bottom() - 13.0 - vh / 2.0).round(), band.w - 4.0, brand::TEXT, &text);
+    // Three distinct hardware layouts, retaining the entire existing tile's
+    // hit area and parameter gesture. The small strips show parameter position,
+    // not instantaneous audio or modulation.
+    match ui.word {
+        "FLANGER" => {
+            let cx = r.right() - rad - 9.0;
+            skell::hardware_dial(ui.c, cx, r.cy(), rad, 2.8, value, false, ui.face.accent, st, ui.face);
+            let width = (cx - rad - r.x - 14.0).max(1.0);
+            let label = fitted(ui.c, LABEL, caption, width);
+            ui.c.text_clip(LABEL, r.x + 9.0, r.y + 7.0, width, plug::DIM, &label);
+            let text = fitted(ui.c, VALUE, &text, width);
+            ui.c.text_clip(VALUE, r.x + 9.0, r.y + 23.0, width, brand::TEXT, &text);
+            ui.c.fill_rect(Rect::new(r.x + 4.0, r.y + 7.0, 1.0, r.h - 14.0), ui.face.accent.with_alpha(100));
+        }
+        "PHASER" => {
+            let cx = r.x + rad + 8.0;
+            skell::hardware_dial(ui.c, cx, r.cy(), rad, 2.8, value, false, ui.face.accent, st, ui.face);
+            let x = cx + rad + 8.0;
+            let width = (r.right() - x - 8.0).max(1.0);
+            let label = fitted(ui.c, LABEL, caption, width);
+            ui.c.text_clip(LABEL, x, r.y + 5.0, width, plug::DIM, &label);
+            let text = fitted(ui.c, VALUE, &text, width);
+            ui.c.text_clip(VALUE, x, r.y + 19.0, width, brand::TEXT, &text);
+            let track = Rect::new(x, r.bottom() - 8.0, width, 2.0);
+            ui.c.fill_rrect(track, 1.0, plug::TRACK);
+            if value.is_finite() && value > 0.0 {
+                ui.c.fill_rrect(Rect::new(track.x,track.y,track.w*value.clamp(0.0,1.0),track.h),1.0,ui.face.accent);
+            }
+        }
+        _ => {
+            let (cx, cy) = (r.x + 8.0 + rad, r.cy());
+            skell::hardware_dial(ui.c, cx, cy, rad, 2.8, value, false, ui.face.accent, st, ui.face);
+            let x = cx + rad + 10.0;
+            let band = Rect::span(x, r.right() - 7.0, r.y + 6.0, r.y + 21.0);
+            skell::field(ui.c, band, State::NORMAL);
+            let label = fitted(ui.c, LABEL, caption, band.w - 6.0);
+            ui.c.text_center(LABEL, band, plug::DIM, &label);
+            let vh = ui.c.line_height(VALUE);
+            let value_text = fitted(ui.c, VALUE, &text, band.w - 4.0);
+            ui.c.text_clip(VALUE, x + 4.0, (r.bottom() - 13.0 - vh / 2.0).round(), band.w - 4.0, brand::TEXT, &value_text);
+        }
+    }
     ui.hit(hr, target);
 }
 
@@ -364,9 +398,9 @@ fn logo(ui: &mut Ui, spec: &Spec) -> Rect {
         let w = wn.max(wl);
         let left = (x - w * anchor).round();
         let lx = (left + (w - wl) / 2.0).round();
-        skell::skell_mark(ui.c, lx + 6.0, y + lh_s / 2.0, 5.2, brand::MAIN);
-        skell::spaced(ui.c, MARK_SMALL, lx + 15.0, y, brand::MAIN, BRAND_TAG, 2.0);
-        skell::spaced(ui.c, MARK_BIG, (left + (w - wn) / 2.0).round(), y + lh_s - 2.0, plug::WORDMARK, spec.word, 2.0);
+        skell::skell_mark(ui.c, lx + 6.0, y + lh_s / 2.0, 5.2, ui.face.accent);
+        skell::spaced(ui.c, MARK_SMALL, lx + 15.0, y, ui.face.accent, BRAND_TAG, 2.0);
+        skell::spaced(ui.c, MARK_BIG, (left + (w - wn) / 2.0).round(), y + lh_s - 2.0, brand::TEXT.mix(ui.face.accent, 0.18), spec.word, 2.0);
         let r = Rect::span(left - 2.0, left + w + 2.0, y - 2.0, y + lh_s + lh_b - 2.0);
         ui.hit(r, Target::Logo);
         return r;
@@ -377,10 +411,10 @@ fn logo(ui: &mut Ui, spec: &Spec) -> Rect {
     // Preserve the specified right edge instead of rounding the left edge first.
     let right = x + total * (1.0 - anchor);
     let bx = (right - wb).round();
-    skell::spaced(ui.c, MARK_BIG, bx, (y - lh_b / 2.0).round(), plug::WORDMARK, spec.word, 2.0);
+    skell::spaced(ui.c, MARK_BIG, bx, (y - lh_b / 2.0).round(), brand::TEXT.mix(ui.face.accent, 0.18), spec.word, 2.0);
     let sx = (bx - 8.0 - ws).round();
-    skell::spaced(ui.c, MARK_SMALL, sx, (y - lh_s / 2.0).round() + 1.0, brand::MAIN, BRAND_TAG, 2.0);
-    skell::skell_mark(ui.c, left + 7.0, y, 5.2, brand::MAIN);
+    skell::spaced(ui.c, MARK_SMALL, sx, (y - lh_s / 2.0).round() + 1.0, ui.face.accent, BRAND_TAG, 2.0);
+    skell::skell_mark(ui.c, left + 7.0, y, 5.2, ui.face.accent);
     let r = Rect::span(left - 2.0, right, y - 12.0, y + 12.0);
     ui.hit(r, Target::Logo);
     r

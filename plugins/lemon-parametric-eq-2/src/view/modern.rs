@@ -343,8 +343,8 @@ pub fn paint(c: &mut Canvas, look: &Look, v: &ViewState) -> Vec<Hit> {
     c.begin_frame(None);
     c.fill_rect_gradient(
         Rect::new(0., 0., w, h),
-        Color::rgb(0x30343b),
-        Color::rgb(0x20242b),
+        Color::rgb(0x343c43),
+        Color::rgb(0x1a2229),
         0.,
     );
     c.fill_rect(Rect::new(0., 0., w, 42. * s), Color::rgb(0x292e35));
@@ -417,8 +417,8 @@ pub fn paint(c: &mut Canvas, look: &Look, v: &ViewState) -> Vec<Hit> {
     );
     c.fill_rrect(l.plot.outset(1. * s), 5. * s, Color::rgb(0x070d10));
     c.fill_rect_gradient(l.plot, Color::rgb(0x252d38), Color::rgb(0x171e28), 4. * s);
-    c.push_clip(l.plot.inset(1. * s));
-    c.pop_clip();
+    // Glass highlight sits in the bezel, not over frequency labels or data.
+    c.fill_rect(Rect::new(l.plot.x+5.*s,l.plot.y+1.*s,(l.plot.w-10.*s).max(0.),1.*s),Color::rgb(0x8fbdcf).with_alpha(52));
     c.stroke_rrect(
         l.plot.inset(0.5 * s),
         4. * s,
@@ -542,7 +542,10 @@ pub fn paint(c: &mut Canvas, look: &Look, v: &ViewState) -> Vec<Hit> {
             let mut fill=points.clone();fill.push((l.plot.right(),l.plot.bottom()));fill.push((l.plot.x,l.plot.bottom()));
             c.fill_polygon(&fill,Color::rgb(0x9cb9c0).with_alpha(25));
         }
-        c.polyline(&points,1.15*s,Color::rgb(0xb7ced1).with_alpha(185));
+        c.push_clip(l.plot.inset(1.*s));
+        c.polyline(&points,3.0*s,Color::rgb(0x7dcde2).with_alpha(24));
+        c.polyline(&points,1.25*s,Color::rgb(0xc8e4e9).with_alpha(220));
+        c.pop_clip();
     }
     let cfg = eq::dynamic::Config::load(look.extra, false);
     let count = (l.plot.w as usize).clamp(300, 1800);

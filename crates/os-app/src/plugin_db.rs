@@ -689,9 +689,15 @@ pub fn combined_into(list: &[Available], prefs: &Prefs, missing: &HashSet<String
     let live: Vec<bool> = uid.iter().map(|u| !prefs.is_hidden(u) && !missing.contains(u)).collect();
     let base: Vec<String> = list.iter().map(|a| base_name(&a.desc.name)).collect();
     let ranks: Vec<usize> = list.iter().map(|a| rank(&a.desc, prefs.prefer)).collect();
+    // Compare only the live copies of the same normalized plugin name.
+    // Keep the original rank, vendor matching and stable index tie-breaker.
+    let mut groups: HashMap<&str, Vec<usize>> = HashMap::new();
     for i in (0..list.len()).filter(|&i| live[i]) {
-        let better = (0..list.len())
-            .filter(|&j| j != i && live[j] && base[j] == base[i] && list[j].desc.format != list[i].desc.format)
+        groups.entry(base[i].as_str()).or_default().push(i);
+    }
+    for i in (0..list.len()).filter(|&i| live[i]) {
+        let better = groups[base[i].as_str()].iter().copied()
+            .filter(|&j| j != i && list[j].desc.format != list[i].desc.format)
             .filter(|&j| ranks[j] < ranks[i] && vendors_match(&list[j].desc.vendor, &list[i].desc.vendor))
             .min_by_key(|&j| (ranks[j], j));
         out[i] = better;
@@ -972,6 +978,7 @@ pub struct Db {
     pub prefs: Prefs,
     pub cache: Cache,
     pub lists: Lists,
+    pub(crate) palette_cache: std::cell::RefCell<crate::plugin_palette::RowsCache>,
     pub blacklisted:Lists,
     /// Every table row (`table`); `rows` = these sorted and filtered.
     pub all_rows: Vec<TableRow>,
@@ -992,6 +999,7 @@ impl Default for Db {
             prefs: Prefs::default(),
             cache: Cache::default(),
             lists: Lists::default(),
+            palette_cache: Default::default(),
             blacklisted:Lists::default(),
             all_rows: Vec::new(),
             rows: Vec::new(),
@@ -1007,6 +1015,7 @@ impl Default for Db {
 impl Db {
     /// Rebuilds the lists and the table from the plugins the host knows.
     pub fn rebuild(&mut self, plugins: &crate::plugins::Plugins) {
+        self.palette_cache.get_mut().clear();
         self.lists = lists(&plugins.available, &plugins.effects, &self.prefs, &plugins.missing);
         let mut visible=self.prefs.clone();visible.hidden.clear();visible.combine=false;
         self.blacklisted=lists(&plugins.available,&plugins.effects,&visible,&plugins.missing);

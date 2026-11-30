@@ -17,6 +17,19 @@ $views = @(
     @{Name="mixer-2560x1440-150pct"; View="mixer"; Size="2560x1440"; Extra=@("--no-rack","--scale","1.5")}
 )
 
+# Capture every main dropdown and settings tab, plus common compact/high-DPI menus.
+$menuNames = @("file","edit","add","patterns","view","options","tools","help")
+for ($i = 0; $i -lt $menuNames.Count; $i++) {
+    $views += @{Name="menu-$($menuNames[$i])-1920x1080"; View="playlist"; Size="1920x1080"; Extra=@("--no-rack","--menu","$i")}
+}
+$tabs = @("midi","audio","recording","general","file","plugins","theme","project","info","debug","about","visibility","menus","controls")
+for ($i = 0; $i -lt $tabs.Count; $i++) {
+    $views += @{Name="settings-$($tabs[$i])-1920x1080"; View="playlist"; Size="1920x1080"; Extra=@("--no-rack","--settings","$i")}
+}
+$views += @{Name="plugin-palette-1280x720"; View="playlist"; Size="1280x720"; Extra=@("--no-rack","--plugin-menu","all")}
+$views += @{Name="menu-options-2560x1440-150pct"; View="playlist"; Size="2560x1440"; Extra=@("--no-rack","--menu","5","--scale","1.5")}
+$views += @{Name="browser-menu-1280x720"; View="playlist"; Size="1280x720"; Extra=@("--no-rack","--browser-menu")}
+
 $manifest = @("SKELL STUDIO | NATIVE UI RENDERER CAPTURES",
     "Source: executable built from this GitHub Actions checkout",
     "Method: Skell Studio built-in --screenshot; renders the real App::paint UI without an OS window",

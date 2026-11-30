@@ -606,10 +606,13 @@ pub fn high_visibility() -> bool {
 }
 
 /// A scroll bar's thumb colour: the look's own, or with `high` (high visibility) a light grey, #b9bfc3 as measured
-/// (in the Lemon look the same grey through the look's colour map, a neutral light grey); it lifts on hover / drag.
+/// (in the Lemon look a neutral light grey independent of the surface tint); it lifts on hover / drag.
 pub fn scroll_thumb(t: &Palette, st: State, high: bool) -> Color {
     if high {
-        return t.s(0xb9bfc3).shade(if st.pressed { 0.18 } else if st.hover { 0.1 } else { 0.0 });
+        // High visibility is an explicit accessibility override. The Lemon/Skell
+        // surface tint can turn the grey green and reduce its brightness.
+        let base = if lemon::on(t) { Color::rgb(0xb9b9b9) } else { t.s(0xb9bfc3) };
+        return base.shade(if st.pressed { 0.18 } else if st.hover { 0.1 } else { 0.0 });
     }
     if lemon::on(t) {
         return lemon::scroll_thumb(t, st);
@@ -620,7 +623,11 @@ pub fn scroll_thumb(t: &Palette, st: State, high: bool) -> Color {
 /// A scroll bar's arrow colour with `high` (high visibility): light, #adb3b7 as measured (the look's own light grey
 /// in the Lemon look), the bright glyph colour on hover. `None` without it: the look's own arrows.
 pub fn scroll_arrow(t: &Palette, st: State, high: bool) -> Option<Color> {
-    high.then(|| if st.hover || st.pressed { t.glyph } else { t.s(0xadb3b7) })
+    high.then(|| {
+        if st.hover || st.pressed { t.glyph }
+        else if lemon::on(t) { Color::rgb(0xadadad) }
+        else { t.s(0xadb3b7) }
+    })
 }
 
 pub fn scroll_thumb_face(c: &mut Canvas, t: &Palette, r: Rect, vertical: bool, st: State) {
@@ -787,10 +794,18 @@ mod tests {
         let l = os_theme::design::palette(os_theme::Design::Lemon, None);
         assert_eq!(scroll_thumb(&l, State::NORMAL, false), l.overview);
         let light = scroll_thumb(&l, State::NORMAL, true);
-        assert_eq!((light.r, light.g), (light.g, light.b), "a neutral grey: {light:?}");
+        assert_eq!(light, Color::rgb(0xb9b9b9));
         assert!(light.r > 0xb0, "light: {light:?}");
-        let arrow = scroll_arrow(&l, State::NORMAL, true).unwrap();
-        assert!(arrow.r > 0xa0 && arrow.r == arrow.b, "{arrow:?}");
+        let hover = scroll_thumb(&l, State::hover(true), true);
+        let pressed = scroll_thumb(&l, State::new(false, true, false), true);
+        for lifted in [hover, pressed] {
+            assert_eq!((lifted.r, lifted.g), (lifted.g, lifted.b));
+            assert!(lifted.r > light.r, "high-visibility interaction must lift: {lifted:?}");
+        }
+        assert_eq!(scroll_arrow(&l, State::NORMAL, true), Some(Color::rgb(0xadadad)));
+        assert_eq!(scroll_arrow(&l, State::hover(true), true), Some(l.glyph));
+        assert_eq!(scroll_arrow(&l, State::new(false, true, false), true), Some(l.glyph));
+        assert_eq!(scroll_arrow(&l, State::NORMAL, false), None);
         assert!(!high_visibility(), "off unless the app turns it on");
     }
 

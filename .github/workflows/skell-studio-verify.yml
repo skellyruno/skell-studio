@@ -8,6 +8,7 @@ on:
       - "crates/os-app/**"
       - "crates/os-flp/**"
       - "crates/os-dsp/**"
+      - "crates/os-engine/**"
       - "crates/os-theme/**"
       - "crates/os-ui/**"
       - "crates/os-paths/**"
@@ -26,6 +27,8 @@ on:
       - ".github/workflows/skell-studio-verify.yml"
       - "crates/os-app/**"
       - "crates/os-flp/**"
+      - "crates/os-engine/**"
+      - "crates/os-dsp/**"
       - "crates/os-theme/**"
       - "crates/os-paths/**"
       - "plugins/smith/**"
@@ -105,6 +108,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Input reopen regression failed" }
           cargo test --locked -p os-app --bin skell-studio device::tests::a_stream_hears_the_inputs_without_gaps
           if ($LASTEXITCODE -ne 0) { throw "Input continuity regression failed" }
+          cargo test --locked -p os-app --bin skell-studio device::tests::input_reader_
+          if ($LASTEXITCODE -ne 0) { throw "Input starvation or ring bounds regression failed" }
+          cargo test --locked -p os-engine engine::pdc::tests
+          if ($LASTEXITCODE -ne 0) { throw "Plugin delay compensation regression failed" }
           cargo test --locked -p os-app --bin skell-studio track_rec::tests
           if ($LASTEXITCODE -ne 0) { throw "Track recording regression failed" }
           cargo test --locked -p os-app --bin skell-studio smart_recording::tests

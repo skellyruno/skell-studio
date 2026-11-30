@@ -336,8 +336,8 @@ impl os_engine::DeviceInput for InputReader {
     /// block, its margin and a tick ahead of the newest input, and one more block when the driver asks for two back to
     /// back. So the reader is placed that far behind the newest input on its first read and reads on from there, every
     /// frame there when it is read. Before that much has come in it reads silence. One that caught up with the newest
-    /// input (the device stalled, or a system input's clock runs slower than the output's) or fell twice that far
-    /// behind (it runs faster) is placed again: a jump, heard once.
+    /// input (the device stalled, or a system input's clock runs slower than the output's) reads silence until
+    /// enough new frames arrive, without replaying old frames. A reader falling too far behind jumps forward.
     fn read(&mut self, out: &mut [f32]) {
         self.read_from(input_ring(), out);
     }
@@ -361,10 +361,30 @@ impl InputReader {
         }
         let frames = (out.len() / ch) as u64;
         let written = i.written.load(Ordering::Acquire);
-        let behind = 2 * i.block.load(Ordering::Relaxed).max(64) as u64 + self.margin + frames;
-        let far = (2 * behind).min(INPUT_FRAMES as u64 / 2);
+        // Never select an initial/recovery cursor outside retained history, even
+        // when the driver reports an unusually large block or render-ahead margin.
+        let limit = INPUT_FRAMES as u64 / 2;
+        if frames > limit {
+            self.at = None;
+            out.fill(0.0);
+            return;
+        }
+        if frames == 0 {
+            return;
+        }
+        let behind = (i.block.load(Ordering::Relaxed).max(64) as u64)
+            .saturating_mul(2).saturating_add(self.margin).saturating_add(frames).min(limit);
+        let far = behind.saturating_mul(2).min(limit);
         let at = match self.at {
-            Some(at) if at + frames <= written && written - at <= far => Some(at),
+            Some(at) if at <= written && written - at <= far => {
+                if written - at < frames {
+                    // Starvation is silence, not permission to rewind into samples
+                    // already consumed by this reader (especially for a recorded take).
+                    out.fill(0.0);
+                    return;
+                }
+                Some(at)
+            }
             _ => written.checked_sub(behind),
         };
         let Some(at) = at.filter(|&at| at >= i.opened_at.load(Ordering::Relaxed)) else {
@@ -1121,6 +1141,51 @@ mod tests {
         let start = heard.iter().position(|&v| v != 0.0).expect("inputs heard");
         assert!(start <= 4 * block as usize, "placed within the first blocks ({start})");
         assert!(heard[start..].windows(2).all(|w| w[1] == w[0] + 1.0), "every frame once, in order, no silence between");
+    }
+
+    #[test]
+    fn input_reader_starvation_never_replays_consumed_frames() {
+        let ring = Inputs::new();
+        ring.open(1, 64);
+        let mut reader = input_reader(0);
+        let mut buf = [0.0; 64];
+        for _ in 0..12 {
+            let w = ring.written.load(Ordering::Relaxed);
+            ring.push(64, |_, f| (w + f as u64 + 1) as f32);
+        }
+        reader.read_from(&ring, &mut buf);
+        assert!(buf[0] > 0.0);
+        let mut last = buf[63];
+        while last < ring.written.load(Ordering::Relaxed) as f32 {
+            reader.read_from(&ring, &mut buf);
+            assert_eq!(buf[0], last + 1.0);
+            last = buf[63];
+        }
+        for _ in 0..3 {
+            reader.read_from(&ring, &mut buf);
+            assert_eq!(buf, [0.0; 64], "starvation must not rewind");
+        }
+        let w = ring.written.load(Ordering::Relaxed);
+        ring.push(64, |_, f| (w + f as u64 + 1) as f32);
+        reader.read_from(&ring, &mut buf);
+        assert_eq!(buf[0], last + 1.0, "resume from the first unread frame");
+        assert_eq!(buf[63], last + 64.0);
+    }
+
+    #[test]
+    fn input_reader_extreme_margin_stays_in_retained_history() {
+        let ring = Inputs::new();
+        ring.open(1, 64);
+        let written = INPUT_FRAMES + 128;
+        ring.push(written, |_, f| (f + 1) as f32);
+        let mut reader = input_reader(u64::MAX);
+        let mut buf = [0.0; 64];
+        reader.read_from(&ring, &mut buf);
+        assert_eq!(buf[0], (written - INPUT_FRAMES / 2 + 1) as f32);
+        assert_eq!(buf[63], buf[0] + 63.0);
+        let mut oversized = vec![1.0; INPUT_FRAMES / 2 + 1];
+        reader.read_from(&ring, &mut oversized);
+        assert!(oversized.iter().all(|&v| v == 0.0));
     }
 
     #[test]

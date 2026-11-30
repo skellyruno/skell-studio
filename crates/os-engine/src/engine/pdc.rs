@@ -29,7 +29,11 @@ impl Pad {
     /// A pad whose length changes starts empty; one that keeps its length keeps what it holds.
     pub fn set_len(&mut self, n: usize) {
         if n != self.line.len() {
-            self.line = vec![[0.0; 2]; n];
+            // Preserve reserved storage across bypass and smaller latency
+            // changes. Reset samples exactly as before; growth past capacity
+            // can still allocate, but repeated changes within it cannot.
+            self.line.clear();
+            self.line.resize(n, [0.0; 2]);
             self.at = 0;
         }
     }
@@ -356,7 +360,8 @@ impl Engine {
         let l = lateness(&ins, &self.order, self.rate);
         let runs: Vec<bool> = (0..n).map(|t| self.slots_run(t) && !self.pdc.manual).collect();
         let on: Vec<bool> = (0..n).map(|t| self.slots_on(t)).collect();
-        self.pdc.slot_late = vec![[0; 64]; n];
+        // Every slot is overwritten below. Keep the existing allocation.
+        self.pdc.slot_late.resize(n, [0; 64]);
         for (t, m) in self.tracks.iter_mut().enumerate() {
             // What the engine plays into the track itself (sampler voices, the metronome) reports no delay.
             m.pad.set_len(l.channel_pad(t, 0));
@@ -369,8 +374,9 @@ impl Engine {
                 fx.dry_pad.set_len(fx.delay as usize);
             }
             let mut late = l.arriving[t] + if m.custom_strip && !m.strip_bypassed {m.tune.as_ref().map_or(0,|t|i64::from(t.latency()))}else{0};
-            let mut order:Vec<usize>=(0..64).collect();
-            order.sort_by_key(|&k| if m.strip_slot==Some(k){0}else if k==10 {if m.parametric_pre {1}else{66}} else {k+2});
+            let mut order: [usize; 64] = std::array::from_fn(|k| k);
+            // Keys are unique (strip=0, pre/post EQ=1/66, other slots=2..65).
+            order.sort_unstable_by_key(|&k| if m.strip_slot==Some(k){0}else if k==10 {if m.parametric_pre {1}else{66}} else {k+2});
             for k in order {
                 self.pdc.slot_late[t][k] = late;
                 if k == 10 || Some(k)==m.strip_slot || runs[t] {
@@ -517,6 +523,26 @@ mod tests {
         let mut d = vec![9.0, 9.0, 0.0, 0.0];
         p.run(&mut d);
         assert_eq!(d, vec![0.0, 0.0, 9.0, 9.0], "a new length starts empty");
+    }
+
+    #[test]
+    fn a_pad_reuses_storage_and_clears_history_across_latency_changes() {
+        let mut pad = Pad::default();
+        pad.set_len(4096);
+        let capacity = pad.line.capacity();
+        let address = pad.line.as_ptr();
+        for n in [64, 0, 1024, 1, 4096, 0, 4096] {
+            pad.set_len(n);
+            assert_eq!(pad.line.capacity(), capacity);
+            assert_eq!(pad.line.as_ptr(), address);
+            assert_eq!(pad.at, 0);
+            assert!(pad.line.iter().all(|&frame| frame == [0.0; 2]));
+            if n > 0 {
+                let mut impulse = [0.75, -0.25];
+                pad.run(&mut impulse);
+                assert_eq!(impulse, [0.0; 2]);
+            }
+        }
     }
 
     /// The spec's settings table ("Checked against FL"): impulses from a channel on insert 1 through it into the

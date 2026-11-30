@@ -318,6 +318,8 @@ struct Shell {
     /// Shortest time from one frame's start to the next, from the refresh rate of `frame_monitor` (see `frame_interval`).
     frame: Duration,
     frame_monitor: Option<winit::monitor::MonitorHandle>,
+    /// Display hotplug checks need not enumerate monitors on every pointer event.
+    display_checked: Instant,
     /// The startup splash, until startup is done and it has faded away (`splash`).
     splash: Option<splash::Splash>,
     /// The main window has shown its first frame.
@@ -728,12 +730,15 @@ impl Shell {
     fn step(&mut self, el: &ActiveEventLoop, held: bool) {
         if self.app.state.native_view.is_none() {self.main_mouse=self.app.mouse;}
         self.detached.sync(&mut self.app,el,&mut self.tool_cursors);
-        let current=screens(el);
-        if current!=self.display_layout {
-            self.display_layout=current.clone();
-            if let (Some(w),Some(m))=(&self.window,self.main_win) {
-                let next=layout::on_screens(m,&current);
-                if next!=m {set_maximized(w,false);w.set_outer_position(winit::dpi::PhysicalPosition::new(next.pos.0,next.pos.1));let _=w.request_inner_size(winit::dpi::PhysicalSize::new(next.size.0,next.size.1));self.main_win=Some(next);}
+        if self.display_checked.elapsed() >= Duration::from_millis(500) {
+            self.display_checked = Instant::now();
+            let current=screens(el);
+            if current!=self.display_layout {
+                if let (Some(w),Some(m))=(&self.window,self.main_win) {
+                    let next=layout::on_screens(m,&current);
+                    if next!=m {set_maximized(w,false);w.set_outer_position(winit::dpi::PhysicalPosition::new(next.pos.0,next.pos.1));let _=w.request_inner_size(winit::dpi::PhysicalSize::new(next.size.0,next.size.1));self.main_win=Some(next);}
+                }
+                self.display_layout=current;
             }
         }
         self.prepare_main();
@@ -2335,6 +2340,7 @@ fn main() {
         frame_start: Instant::now(),
         frame: FRAME,
         frame_monitor: None,
+        display_checked: Instant::now() - Duration::from_millis(500),
         detached: Default::default(),
         main_mouse: (-1.,-1.), display_layout: Vec::new(),
         splash,

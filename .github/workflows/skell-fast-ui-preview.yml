@@ -65,7 +65,7 @@ jobs:
           ./scripts/skell-quickview.ps1 -Mode Render -View all -Size 1440x900 -Plan
           ./scripts/skell-quickview.ps1 -Mode BuildRender -View mixer -Size 1280x720 -Jobs 2 -Plan
           if (Test-Path .skell-quickview) { throw "Dry-run must not touch local settings or captures" }
-      - name: Compile fast UI preview executable (not release)
+      - name: Compile optimized Windows interactive test executable
         shell: pwsh
         run: cargo build --locked --profile skell-preview -p os-app --bin skell-studio
       - name: Run playlist track-label fit regression
@@ -78,6 +78,17 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Animation timing regression" }
           cargo test --locked -p os-app --bin skell-studio motion::tests -- --nocapture
           if ($LASTEXITCODE -ne 0) { throw "Animation interaction regression" }
+      - name: Validate splash layout and capture real splash at four DPI scales
+        shell: pwsh
+        env:
+          LEMON_SPLASH_PREVIEW: captures
+        run: |
+          cargo test --locked -p os-app --bin skell-studio splash::tests::splash_preserves_clear_background_and_shows_loading_progress -- --nocapture
+          if ($LASTEXITCODE -ne 0) { throw "Splash layout regression" }
+          cargo test --locked -p os-app --bin skell-studio splash::tests::the_gauge_follows_startup_then_goes
+          if ($LASTEXITCODE -ne 0) { throw "Splash timing regression" }
+          cargo test --locked -p os-app --bin skell-studio plugin_menu::tests
+          if ($LASTEXITCODE -ne 0) { throw "Plugin menu regression" }
       - name: Check Windows executable header
         shell: pwsh
         run: |

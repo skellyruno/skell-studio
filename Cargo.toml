@@ -30,14 +30,14 @@ opt-level = 3
 [patch.crates-io]
 mp3lame-sys = { path = "vendor/mp3lame-sys" }
 
-# Fast engineering/UI previews. Do not use for sound-quality or release benchmarks.
-# The inherited dev profile and its dependencies are optimized at level 3.
-# This explicit opt=0 profile keeps first-time Windows screenshot builds shorter.
+# Optimized interactive test build. Keep the established artifact path but
+# never ship opt=0 DSP or software rendering for responsiveness testing.
+# This is still a preview, not a signed release.
 [profile.skell-preview]
 inherits = "dev"
-opt-level = 0
+opt-level = 3
 debug = 0
 incremental = true
 
 [profile.skell-preview.package."*"]
-opt-level = 0
+opt-level = 3

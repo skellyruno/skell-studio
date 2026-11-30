@@ -174,6 +174,11 @@ fn sync_folder(root: &std::path::Path, list: &[Entry], effect: bool) -> std::io:
         Err(e) if e.kind()==std::io::ErrorKind::NotFound => BTreeSet::new(),
         Err(e) => return Err(e),
     };
+    // The ledger remembers removed links as well as live ones. If every
+    // installed identity is known, there is no new link to reconcile or write.
+    if ledger.is_file() && list.iter().all(|entry| known.contains(&entry.uid)) && root.join("How to organize plugins.txt").is_file() {
+        return Ok(());
+    }
     for names in folder_groups(root)?.values() {
         for name in names {
             if let Some(uid)=name.strip_prefix('@') { known.insert(uid.to_owned()); }
@@ -261,8 +266,9 @@ fn section(s: &State, effect: bool, target: Target, nested: bool) -> Vec<PItem> 
     if !v.is_empty() && !rest.is_empty() {
         v.push(PItem::sep());
     }
-    let personal = personal_groups(effect);
     if s.plugdb.prefs.menu_view == MenuView::Categories {
+        // Simple/vendor menus do not need to traverse or parse the personal database.
+        let personal = personal_groups(effect);
         let defaults = if effect { include_str!("../assets/native-effects-groups.json") } else { include_str!("../assets/native-generators-groups.json") };
         let groups: BTreeMap<String, Vec<String>> = personal.unwrap_or_else(|| crate::prefs::text(if effect { "fl_effect_groups" } else { "fl_generator_groups" })
             .and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_else(|| serde_json::from_str(defaults).unwrap_or_default()));

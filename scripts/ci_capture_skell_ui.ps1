@@ -21,7 +21,7 @@ $manifest = @("SKELL STUDIO | NATIVE UI RENDERER CAPTURES",
     "Source: executable built from this GitHub Actions checkout",
     "Method: Skell Studio built-in --screenshot; renders the real App::paint UI without an OS window",
     "Not an interactive Windows session; real mouse interactions, plugin editors and audio remain unverified",
-    "Build: fast skell-preview (non-release, not for DSP/CPU measurements)",
+    "Build: optimized skell-preview (non-release; not a controlled DSP/CPU benchmark)",
     "Plugin palette capture settles the 180 ms open animation and is SHA-256 checked against playlist.", "")
 foreach($v in $views) {
     $file = "captures/$($v.Name).png"
@@ -31,6 +31,7 @@ foreach($v in $views) {
     # LASTEXITCODE for an invocation. Wait for the actual process explicitly.
     # Quote each argument because CI/workspace paths can contain spaces.
     $quotedArgs = ($args | ForEach-Object { '"' + ($_ -replace '"', '\\"') + '"' }) -join ' '
+    $clock = [Diagnostics.Stopwatch]::StartNew()
     $proc = Start-Process -FilePath (Resolve-Path $Exe).Path -ArgumentList $quotedArgs -PassThru -NoNewWindow
     try {
         if (-not $proc.WaitForExit(60000)) {
@@ -56,7 +57,8 @@ foreach($v in $views) {
     if ($w -ne [int]$dims[0] -or $h -ne [int]$dims[1]) {
         throw "Wrong PNG dimensions $w x $h; wanted $($v.Size): $file"
     }
-    $manifest += "$file | $w x $h | $($bytes.Length) bytes"
+    $clock.Stop()
+    $manifest += "$file | $w x $h | $($bytes.Length) bytes | render process $($clock.ElapsedMilliseconds) ms"
     Write-Host "PASS: native PNG $w x $h, $($bytes.Length) bytes"
 }
 $playlistHash = (Get-FileHash "captures/playlist-1920x1080.png" -Algorithm SHA256).Hash

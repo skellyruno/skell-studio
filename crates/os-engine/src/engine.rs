@@ -1299,6 +1299,8 @@ pub struct Engine {
     /// The value last handed on per automation target (a value is passed on only when it differs), and the tick from
     /// which values are set in place rather than smoothed (playback's first tick after a start, seek or loop).
     auto_last: Vec<(os_model::target::Target, i64)>,
+    /// Scratch for the winning value per target; retained between ticks.
+    auto_values: Vec<(os_model::target::Target, i64, bool)>,
     auto_from: u64,
     /// Controller links from slots to targets (spec: plugins/lemon-peak-controller.md "Links").
     ctl_links: Vec<controllers::CtlLink>,
@@ -1790,6 +1792,7 @@ impl Engine {
             autos,
             curves,
             auto_last: Vec::new(),
+            auto_values: Vec::new(),
             auto_from: 0,
             ctl_links: controllers::links(project),
             init,
@@ -2671,7 +2674,7 @@ impl Engine {
             }
             CtlTo::Target(t) => {
                 if let Some(v) = point_level(t, e.value) {
-                    self.set_auto_values(vec![(t, (v * 1_073_741_824.0).round() as i64)], len);
+                    self.set_auto_value(t, (v * 1_073_741_824.0).round() as i64, len);
                 }
             }
             CtlTo::Param(t, Some(v)) => self.params.point(t, v),
@@ -3085,21 +3088,34 @@ impl Engine {
         use os_model::target::Target;
         self.params.ticks.clear();
         self.params.point_ticks();
+        let now = self.tick;
+        // Pattern control points can queue values even without playlist automation
+        // clips. Deliver them before the empty-clip fast path. Compact in place,
+        // preserving the order of due and future events without partition allocations.
+        if self.pdc.waiting.iter().any(|w| w.0 <= now) {
+            let mut waiting = std::mem::take(&mut self.pdc.waiting);
+            let mut keep = 0;
+            for read in 0..waiting.len() {
+                let event = waiting[read];
+                let (at, target, n, starts_here) = event;
+                if at <= now {
+                    self.auto_value(target, n, if starts_here { 0 } else { len.max(1) as u32 });
+                } else {
+                    waiting[keep] = event;
+                    keep += 1;
+                }
+            }
+            waiting.truncate(keep);
+            // Preserve any events queued during delivery, after the older events.
+            waiting.append(&mut self.pdc.waiting);
+            self.pdc.waiting = waiting;
+        }
         if self.autos.is_empty() {
             return;
         }
-        let now = self.tick;
-        // Values held back for late audio whose tick has come, before this tick's own (spec:
-        // audio/delay-compensation.md "Automation waits for late audio").
-        if self.pdc.waiting.iter().any(|w| w.0 <= now) {
-            let (due, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut self.pdc.waiting).into_iter().partition(|w| w.0 <= now);
-            self.pdc.waiting = rest;
-            for (_, target, n, starts_here) in due {
-                self.auto_value(target, n, if starts_here { 0 } else { len.max(1) as u32 });
-            }
-        }
         let b = os_model::curve::tick_step(self.ppq);
-        let mut values: Vec<(Target, i64, bool)> = Vec::new();
+        let mut values: Vec<(Target, i64, bool)> = std::mem::take(&mut self.auto_values);
+        values.clear();
         for a in self.autos.iter_mut().rev() {
             // Where clips on one target overlap, the latest decides that target.
             if now < a.start || now >= a.end || a.targets.iter().all(|t| values.iter().any(|v| v.0 == *t)) {
@@ -3135,7 +3151,7 @@ impl Engine {
             }
         }
         let len = if now == self.auto_from { 0 } else { len.max(1) as u32 };
-        for (target, value, starts_here) in values {
+        for (target, value, starts_here) in values.drain(..) {
             let wait = if len == 0 { 0 } else { self.wait_ticks(target) };
             if wait > 0 {
                 self.pdc.waiting.push((self.tick + wait, target, value, starts_here));
@@ -3143,20 +3159,19 @@ impl Engine {
                 self.auto_value(target, value, if starts_here { 0 } else { len });
             }
         }
+        self.auto_values = values;
     }
 
-    /// Passes automation values (2^30 = 1) on to their targets, each only when it differs from the one last passed on;
+    /// Passes an automation value (2^30 = 1) on to its target, only when it differs from the one last passed on;
     /// `len`: the ticks volumes and pans glide over (0 = set in place). A value for a mixer track or slot whose audio
     /// is late waits the whole ticks that fit into the lateness; nothing waits on playback's first tick (spec:
     /// audio/delay-compensation.md "Automation waits for late audio").
-    fn set_auto_values(&mut self, values: Vec<(os_model::target::Target, i64)>, len: u32) {
-        for (target, n) in values {
-            let wait = if len == 0 { 0 } else { self.wait_ticks(target) };
-            if wait > 0 {
-                self.pdc.waiting.push((self.tick + wait, target, n, false));
-            } else {
-                self.auto_value(target, n, len);
-            }
+    fn set_auto_value(&mut self, target: os_model::target::Target, n: i64, len: u32) {
+        let wait = if len == 0 { 0 } else { self.wait_ticks(target) };
+        if wait > 0 {
+            self.pdc.waiting.push((self.tick + wait, target, n, false));
+        } else {
+            self.auto_value(target, n, len);
         }
     }
 
@@ -9206,6 +9221,38 @@ mod tests {
         fn reset_fx(&mut self) {
             self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         }
+    }
+
+    #[test]
+    fn delayed_pattern_automation_without_playlist_clips_is_delivered_in_order() {
+        use os_model::target::Target;
+        let mut p = Project::default();
+        p.mixer = (0..3).map(os_model::MixerTrack::new).collect();
+        let mut e = Engine::new(&p, &mut SampleLibrary::default(), 48000, PlayMode::Song);
+        assert!(e.autos.is_empty());
+        let target = Target::MixerVolume(1);
+        e.pdc.waiting.reserve(8);
+        e.pdc.waiting.extend([
+            (10, target, 268435456, true),
+            (12, target, 805306368, false),
+            (10, target, 536870912, false),
+        ]);
+        let capacity = e.pdc.waiting.capacity();
+        let address = e.pdc.waiting.as_ptr();
+        e.tick = 10;
+        e.run_automation(64);
+        assert_eq!(e.tracks[1].vol, 8000);
+        assert_eq!(e.pdc.waiting, [(12, target, 805306368, false)]);
+        assert_eq!(e.pdc.waiting.capacity(), capacity);
+        assert_eq!(e.pdc.waiting.as_ptr(), address);
+        e.tick = 11;
+        e.run_automation(64);
+        assert_eq!(e.tracks[1].vol, 8000);
+        e.tick = 12;
+        e.run_automation(64);
+        assert_eq!(e.tracks[1].vol, 12000);
+        assert!(e.pdc.waiting.is_empty());
+        assert_eq!(e.pdc.waiting.as_ptr(), address);
     }
 
     #[test]

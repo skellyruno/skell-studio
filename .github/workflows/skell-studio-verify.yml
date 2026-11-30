@@ -112,6 +112,12 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Input starvation or ring bounds regression failed" }
           cargo test --locked -p os-engine engine::pdc::tests
           if ($LASTEXITCODE -ne 0) { throw "Plugin delay compensation regression failed" }
+          cargo test --locked -p os-engine delayed_pattern_automation_without_playlist_clips_is_delivered_in_order
+          if ($LASTEXITCODE -ne 0) { throw "Delayed pattern automation regression failed" }
+          cargo test --locked -p os-engine live_send_edits_preserve_effects_and_automation
+          if ($LASTEXITCODE -ne 0) { throw "Live mixer send automation regression failed" }
+          cargo test --locked -p os-engine automation_drives_mixer_slots_equaliser_sends_and_separation
+          if ($LASTEXITCODE -ne 0) { throw "Mixer slot automation regression failed" }
           cargo test --locked -p os-app --bin skell-studio track_rec::tests
           if ($LASTEXITCODE -ne 0) { throw "Track recording regression failed" }
           cargo test --locked -p os-app --bin skell-studio smart_recording::tests

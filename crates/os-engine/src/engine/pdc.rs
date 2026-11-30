@@ -164,10 +164,9 @@ pub(super) struct Pdc {
     pub chan_pad: Vec<Pad>,
     pub aux_pad: Vec<Vec<Pad>>,
     /// What the pads were last worked out with, for the automation waits: per track `leaving`, per slot `arriving`
-    /// plus the delays of the slots above it that ran; and per track whether a slot was on (the master always counts).
+    /// plus the delays of the slots above it that ran.
     leaving: Vec<i64>,
     slot_late: Vec<[i64; 64]>,
-    any_on: Vec<bool>,
     /// Slots that were off when the project was loaded: values for them never wait.
     off_at_load: Vec<[bool; 64]>,
     /// The longest a sound takes through the pads, and the frames a live engine still plays after its last sound.
@@ -183,7 +182,7 @@ pub(super) struct Pdc {
     /// The engine follows another one's tails on the stream (`Engine::carry_on`): its head is not skipped, as it is
     /// those tails going on; its song comes in that much later, the position heard as ever (`lag`).
     pub follows: bool,
-    /// A slot was switched: an insert whose slots all went off, or one came on, works the pads out again.
+    /// A slot or track effect switch changed: recompute the active delay path.
     pub switched: bool,
     /// The first tick's slot values have reached the slots already.
     pub delivered: bool,
@@ -289,16 +288,11 @@ impl Engine {
         self.tracks[t].slots_enabled && if t == 0 { self.master_fx } else { self.insert_fx }
     }
 
-    /// At least one of track `t`'s slots is on (the master always counts as having one).
-    fn slots_on(&self, t: usize) -> bool {
-        t == 0 || self.tracks[t].effects.iter().any(|f| f.on)
-    }
-
-    /// At the start of a tick, before its values arrive: when a delay changed during the last tick, or an insert's
-    /// slots all went off (or one came on again), the pads are worked out again now (spec: "When the delays change
-    /// during a song").
+    /// At the start of a tick, before its values arrive: when a delay or effect switch changed during the
+    /// last tick, recompute the pads. One delayed slot can change the path while other slots remain on;
+    /// the master and track-level effect switches must also be included.
     pub(super) fn check_delays(&mut self) {
-        if std::mem::take(&mut self.pdc.switched) && (0..self.tracks.len()).any(|t| self.pdc.any_on.get(t).is_some_and(|&on| on != self.slots_on(t))) {
+        if std::mem::take(&mut self.pdc.switched) {
             self.pdc.due = true;
         }
         if self.pdc.due && !self.pdc.first {
@@ -359,7 +353,6 @@ impl Engine {
         }
         let l = lateness(&ins, &self.order, self.rate);
         let runs: Vec<bool> = (0..n).map(|t| self.slots_run(t) && !self.pdc.manual).collect();
-        let on: Vec<bool> = (0..n).map(|t| self.slots_on(t)).collect();
         // Every slot is overwritten below. Keep the existing allocation.
         self.pdc.slot_late.resize(n, [0; 64]);
         for (t, m) in self.tracks.iter_mut().enumerate() {
@@ -433,7 +426,6 @@ impl Engine {
             self.pdc.cap_skip = l.leaving.iter().map(|&v| (v.max(0) as u64).min(l.start)).collect();
         }
         self.pdc.leaving = l.leaving;
-        self.pdc.any_on = on;
         (self.pdc.due, self.pdc.first, self.pdc.fresh) = (false, false, false);
     }
 
@@ -910,6 +902,28 @@ mod tests {
         // A seek skips the head again, as any playback's.
         e.seek_tick(96);
         assert_eq!(e.next_tick().map(|(s, t, ..)| (s.len() / 2, t)), Some((TICK - 100, 96.0)));
+    }
+
+    #[test]
+    fn bypassing_one_delayed_slot_updates_parallel_paths_with_other_slots_on() {
+        let p = project(&[1, 2], 3);
+        let mut e = engine(&p, vec![(1, 0, Late::new(100)), (1, 1, Late::new(150))], false);
+        e.next_tick();
+        assert_eq!(e.tracks[2].routes[0].pad.len(), 250);
+        e.tracks[1].set_slot_on(0, false);
+        e.pdc.switched = true;
+        e.check_delays();
+        assert_eq!(e.tracks[2].routes[0].pad.len(), 150);
+        assert_eq!(e.pdc.slot_late[1][1], e.pdc.slot_late[1][0]);
+        e.tracks[1].set_slot_on(0, true);
+        e.pdc.switched = true;
+        e.check_delays();
+        assert_eq!(e.tracks[2].routes[0].pad.len(), 250);
+        assert_eq!(e.pdc.slot_late[1][1] - e.pdc.slot_late[1][0], 100);
+        e.tracks[1].slots_enabled = false;
+        e.pdc.switched = true;
+        e.check_delays();
+        assert_eq!(e.tracks[2].routes[0].pad.len(), 0);
     }
 
     #[test]

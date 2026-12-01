@@ -22,11 +22,24 @@ use std::sync::{Mutex, OnceLock}; // This code is a part of L e m o n S t u d i 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct Store {
     lines: Vec<String>,
+    // Last occurrence of each trimmed key. Preserve raw lines for round trips.
+    index: std::collections::HashMap<String, usize>,
 }
 
 impl Store {
     pub(crate) fn parse(text: &str) -> Store {
-        Store { lines: text.lines().map(String::from).collect() }
+        let mut store = Store { lines: text.lines().map(String::from).collect(), ..Store::default() };
+        store.reindex();
+        store
+    }
+
+    fn reindex(&mut self) {
+        self.index.clear();
+        for (i, line) in self.lines.iter().enumerate() {
+            if let Some((key, _)) = line.split_once('=') {
+                self.index.insert(key.trim().to_owned(), i);
+            }
+        }
     }
 
     fn text(&self) -> String {
@@ -35,7 +48,8 @@ impl Store {
 
     /// The value of `key`: its last line's.
     pub(crate) fn get(&self, key: &str) -> Option<&str> {
-        self.lines.iter().rev().filter_map(|l| l.split_once('=')).find(|(k, _)| k.trim() == key).map(|(_, v)| v.trim())
+        let i = *self.index.get(key)?;
+        self.lines.get(i)?.split_once('=').map(|(_, v)| v.trim())
     }
 
     /// Sets `key` to `value`: its first line is replaced (and any later one dropped), or a line is added at the end.
@@ -56,6 +70,7 @@ impl Store {
         if !found {
             self.lines.push(line);
         }
+        self.reindex();
     }
 }
 
@@ -165,6 +180,20 @@ mod tests {
         s.set("toolbar_flat_buttons", "0");
         s.set("clock_mode", "SMPTE 25 fps");
         assert_eq!(s.text(), "theme=dark\nnot a setting\ntoolbar_flat_buttons=0\nfuture_key = x \nclock_mode=SMPTE 25 fps\n");
+        assert_eq!(Store::parse(&s.text()), s);
+    }
+
+    #[test]
+    fn indexed_reads_preserve_last_wins_and_reindex_after_duplicate_removal() {
+        let mut s = Store::parse(" x = first\nunknown\ny=keep\nx=last\nz = after\n");
+        assert_eq!(s.get("x"), Some("last"));
+        s.set("x", "changed");
+        assert_eq!(s.get("x"), Some("changed"));
+        assert_eq!(s.get("y"), Some("keep"));
+        assert_eq!(s.get("z"), Some("after"));
+        s.set("new", "value");
+        assert_eq!(s.get("new"), Some("value"));
+        assert_eq!(s.text(), "x=changed\nunknown\ny=keep\nz = after\nnew=value\n");
         assert_eq!(Store::parse(&s.text()), s);
     }
 

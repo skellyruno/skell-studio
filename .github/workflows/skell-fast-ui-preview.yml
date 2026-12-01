@@ -28,7 +28,9 @@ permissions:
   contents: read
 concurrency:
   group: ${{ github.event_name == 'workflow_dispatch' && format('skell-fast-preview-manual-{0}', github.run_id) || format('skell-fast-preview-{0}', github.ref) }}
-  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
+  # Preserve the active interactive test build so repeated UI edits do not
+  # indefinitely prevent a downloadable optimized executable.
+  cancel-in-progress: false
 jobs:
   windows-preview:
     runs-on: windows-latest
@@ -93,6 +95,14 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Plugin palette regression" }
           cargo test --locked -p os-app --bin skell-studio plugin_db::tests
           if ($LASTEXITCODE -ne 0) { throw "Plugin database regression" }
+          cargo test --locked -p os-app --bin skell-studio settings_file::tests
+          if ($LASTEXITCODE -ne 0) { throw "Settings lookup regression" }
+          cargo test --locked -p os-app --bin skell-studio recent::tests
+          if ($LASTEXITCODE -ne 0) { throw "Recent projects regression" }
+          cargo test --locked -p os-app --bin skell-studio views::menus::tests
+          if ($LASTEXITCODE -ne 0) { throw "Main menu regression" }
+          cargo test --locked -p os-app --bin skell-studio single_folder_search_does_not_visit_descendants
+          if ($LASTEXITCODE -ne 0) { throw "Single folder browser regression" }
       - name: Check Windows executable header
         shell: pwsh
         run: |

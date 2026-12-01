@@ -1699,6 +1699,12 @@ fn popup_layout(m: &os_ui::kit::menu::Metrics, items: &[pl::PItem], max_h: f32) 
     (out, col + 1, h)
 }
 
+/// A single long label must never force a menu outside the usable screen.
+fn popup_column_width(label: f32, key: f32, screen_width: f32) -> f32 {
+    let natural = 20.0 + label + if key > 0.0 { key + 24.0 } else { 12.0 } + 14.0;
+    natural.min((screen_width - 2.0).max(1.0))
+}
+
 /// Whether any entry of a submenu (or of its own submenus) does something.
 fn any_enabled(items: &[pl::PItem]) -> bool {
     items.iter().any(|c| !c.head && !c.sep && !c.col && c.enabled && (c.children.is_empty() || any_enabled(&c.children)))
@@ -1720,7 +1726,7 @@ fn popup_list(ui: &mut Ui, items: &[pl::PItem], x: f32, y: f32, screen: (f32, f3
             kw = kw.max(ui.c.text_width(key_font, it.key));
         }
     }
-    let cw = 20.0 + lw + if kw > 0.0 { kw + 24.0 } else { 12.0 } + 14.0;
+    let cw = popup_column_width(lw, kw, screen.0);
     let m = os_ui::kit::menu::metrics(ui.c.scale);
     let max_h = (screen.1 - 8.0).max(m.row);
     let (mut layout, mut cols, mut body_h) = popup_layout(&m, items, max_h);
@@ -1784,7 +1790,7 @@ fn popup_list(ui: &mut Ui, items: &[pl::PItem], x: f32, y: f32, screen: (f32, f3
             } else {
                 ui.c.fill_rect(rr, t.menu_pop_head);
             }
-            ui.c.text(os_ui::kit::menu::app_font(t, 10), rr.x + 4.0, rr.y + 1.0 + (rr.h - os_ui::kit::menu::HEAD) / 2.0, t.menu_pop_head_text, &it.label);
+            ui.c.text_clip(os_ui::kit::menu::app_font(t, 10), rr.x + 4.0, rr.y + 1.0 + (rr.h - os_ui::kit::menu::HEAD) / 2.0, (rr.w - 8.0).max(0.0), t.menu_pop_head_text, &it.label);
             continue;
         }
         // Greyed out: a disabled entry, or a submenu with nothing available in it (it still opens, to show what is
@@ -1836,12 +1842,16 @@ fn popup_list(ui: &mut Ui, items: &[pl::PItem], x: f32, y: f32, screen: (f32, f3
         }
         let color=if let pl::Cmd::Piano(crate::piano_tools::NCmd::NoteColor(n))=it.cmd{crate::piano_note_mode::color(t,n)}else{color};
         let label_y = os_ui::kit::menu::app_row_text_y(ui.c, t, rr, font, 2.0);
-        ui.c.text_clip(font, rr.x + 20.0, label_y, lw + 4.0, color, &it.label);
         let right = rr.right() - if it.children.is_empty() { 8.0 } else { 16.0 };
+        let key_w = if it.key.is_empty() { 0.0 } else { ui.c.text_width(key_font, it.key).min(rr.w * 0.4) };
+        let label_room = (right - key_w - 6.0 - (rr.x + 20.0)).max(0.0);
+        ui.c.text_clip(font, rr.x + 20.0, label_y, label_room.min(lw + 4.0), color, &it.label);
         if !it.key.is_empty() {
             let sc = if live { t.menu_pop_shortcut } else { t.menu_pop_dim.mix(t.menu_pop, 0.35) };
             let key_y = os_ui::kit::menu::app_row_text_y(ui.c, t, rr, key_font, 3.0);
+            ui.c.push_clip(Rect::new(right - key_w, rr.y, key_w, rr.h));
             ui.c.text_right(key_font, right, key_y, sc, it.key);
+            ui.c.pop_clip();
         }
         if !it.children.is_empty() {
             let ax = rr.right() - 11.0;
@@ -1861,7 +1871,14 @@ fn popup_list(ui: &mut Ui, items: &[pl::PItem], x: f32, y: f32, screen: (f32, f3
 
 #[cfg(test)]
 mod track_label_font_tests {
-    use super::{track_label_available_width, track_label_font_size, TRACK_HEAD_W};
+    use super::{popup_column_width, track_label_available_width, track_label_font_size, TRACK_HEAD_W};
+
+    #[test]
+    fn popup_long_labels_fit_compact_screen() {
+        assert_eq!(popup_column_width(4000.0, 60.0, 640.0), 638.0);
+        assert_eq!(popup_column_width(80.0, 0.0, 640.0), 126.0);
+        assert_eq!(popup_column_width(80.0, 50.0, 640.0), 188.0);
+    }
 
     #[test]
     fn default_track_name_has_room_without_crossing_automation_toggle() {

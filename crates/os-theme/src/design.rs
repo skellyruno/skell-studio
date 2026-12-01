@@ -198,9 +198,9 @@ pub fn classic_keys() -> Keys {
 pub mod lemon {
     use crate::Color;
     /// Main colour (neon green): "on" controls, selection, the playhead, lit steps.
-    pub const MAIN: Color = Color::rgb(0xa3ff39);
+    pub const MAIN: Color = Color::rgb(0x28f23b);
     /// Highlight: the bright top of lit controls, hover on lit controls, selected notes.
-    pub const HIGHLIGHT: Color = Color::rgb(0xd3ff83);
+    pub const HIGHLIGHT: Color = Color::rgb(0x91ff9c);
     /// Dark: the main surface (toolbar).
     pub const DARK: Color = Color::rgb(0x101410);
     /// Dark highlight: raised faces on hover, hairlines, knob tracks.
@@ -208,7 +208,7 @@ pub mod lemon {
     /// Coloured dark: glyphs and text on lemon, unlit LEDs, hovered menu rows.
     pub const COLORED_DARK: Color = Color::rgb(0x091008);
     /// In-between: a deeper green for edges of lit controls and meter bodies.
-    pub const DEEP: Color = Color::rgb(0x357c21);
+    pub const DEEP: Color = Color::rgb(0x1b8a27);
     /// Text on the greys.
     pub const TEXT: Color = Color::rgb(0xf1f5f0);
 }
@@ -237,7 +237,7 @@ fn map_of(d: Design) -> Option<DesignMap> {// This code is a part of L e m o n S
         Design::Citrus => None,
         Design::Lemon => Some(DesignMap {
             ramp: LEMON_RAMP,
-            tint: (115.0, 0.055),
+            tint: (125.64, 0.055),
             accent: lemon::MAIN,
             highlight: lemon::MAIN,
             mute: lemon::MAIN,
@@ -261,7 +261,7 @@ fn overrides(d: Design) -> Vec<(&'static str, Color)> {
             ("sunken_dark", c(0x080b09)),
             ("time_panel", c(0x0b110d)),
             ("menu_panel", c(0x151d17)),
-            ("menu_text", TEXT),
+            ("menu_text", MAIN),
             ("news_panel", c(0x151d17)),
             ("button", c(0x1d281e)),
             ("button_hi", c(0x2b382c)),
@@ -358,8 +358,8 @@ fn overrides(d: Design) -> Vec<(&'static str, Color)> {
             ("pr_row_black_sel", c(0x152b19)),
             ("pr_bar", c(0x28432b)),
             ("note_top", MAIN),
-            ("note_bottom", c(0x3e9b3c)),
-            ("note_rim", c(0x3a6b28)),
+            ("note_bottom", DEEP),
+            ("note_rim", c(0x155b1d)),
             ("note_text", COLORED_DARK),
             ("note_sel_top", c(0xffffff)),
             ("note_sel_bottom", HIGHLIGHT),
@@ -375,7 +375,7 @@ fn overrides(d: Design) -> Vec<(&'static str, Color)> {
             ("key_lit_left", MAIN),
             ("key_lit_edge", DEEP),
             ("key_black_lit", MAIN),
-            ("key_black_lit_left", c(0x357c21)),
+            ("key_black_lit_left", c(0x1b8a27)),
             ("velocity", MAIN),
             ("velocity_dot", COLORED_DARK),
         ],
@@ -693,7 +693,13 @@ mod tests {
         let p = palette(Design::Lemon, None);
         assert_eq!(Design::Lemon.name(), "Skell");
         assert_eq!(Design::parse("Studio"), Some(Design::Lemon), "old presets stay readable");
-        assert!(lemon::MAIN.g > lemon::MAIN.r && lemon::MAIN.r > lemon::MAIN.b);
+        assert_eq!(lemon::MAIN, Color::rgb(0x28f23b));
+        assert!(lemon::MAIN.g > lemon::MAIN.b && lemon::MAIN.b > lemon::MAIN.r);
+        for accent in [p.accent, p.menu_text, p.playhead, p.pill, p.step_on, p.note_top, p.velocity, p.browser_tab_outline] {
+            assert_eq!(accent, lemon::MAIN, "Skell chrome and active controls must share the menu green");
+        }
+        assert!(lemon::HIGHLIGHT.hsl().0 - lemon::MAIN.hsl().0 < 3.0);
+        assert_eq!(p.meter_clip, Color::rgb(0xff6159));
         assert!(p.workspace.r < 25 && p.workspace.g < 25 && p.workspace.b < 25);
         assert!(p.mixer_strip.g < 50 && p.toolbar.g < 40);
         assert_eq!(p.playhead, lemon::MAIN);

@@ -5438,13 +5438,14 @@ impl App {
         if self.state.native_view.is_none() {
             self.state.toolbar_actions = views::toolbar::ActionSizes::measure(canvas, self.state.toolbar.hint_bar && !self.state.bar.editing, self.state.ai.enabled, self.state.vintage_2005);
             let layout = views::toolbar::visible_layout(&self.state);
+            let gutter = if self.state.vintage_2005 || self.state.bar.editing { 0.0 } else { views::toolbar::SAFE_GUTTER };
             self.state.toolbar_required_width = crate::toolbar::natural_width(&layout, self.state.bar.editing)
-                + self.state.toolbar_actions.width(self.state.vintage_2005) + 1.0;
+                + self.state.toolbar_actions.width(self.state.vintage_2005) + gutter + 1.0;
             let width = self.state.screen.0 / views::band_k(&self.state);
             self.state.toolbar_display_layout = Some(if self.state.bar.editing || views::vintage_toolbar::active(&self.state, width) {
                 layout
             } else {
-                views::toolbar::wrap(layout, width, self.state.toolbar_actions.width(self.state.vintage_2005))
+                views::toolbar::wrap(layout, width, self.state.toolbar_actions.width(self.state.vintage_2005), gutter)
             });
         }
         crate::layout::apply_startup_layout(&mut self.state);

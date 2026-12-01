@@ -24,13 +24,14 @@ pub const MORE_HINT: &str = "More windows and toolbar options";
 
 /// The Studio rack's compact corners and flat faces, using the active toolbar palette.
 const STUDIO_RADIUS: f32 = 4.0;
+pub(crate) const SAFE_GUTTER: f32 = 10.0;
 
 /// FL-inspired electric-green Skell chrome is a visual setting only.
 /// Presets, project state and every existing control hit region are unchanged.
 fn neon(s: &State) -> bool {
     !s.vintage_2005 && crate::settings_file::flag("skell_neon_toolbar", true)
 }
-fn neon_green() -> Color { Color::rgb(0x28f23b) }
+fn neon_green() -> Color { os_theme::design::lemon::MAIN }
 fn neon_dark() -> Color { Color::rgb(0x020703) }
 
 
@@ -174,7 +175,8 @@ pub(super) fn display_layout(s: &State) -> &crate::toolbar::Layout {
 
 /// Wrap whole panels after reaching the scale floor. Only the first row shares
 /// space with the fixed actions and window controls.
-pub(crate) fn wrap(mut layout: crate::toolbar::Layout, width: f32, actions: f32) -> crate::toolbar::Layout {
+pub(crate) fn wrap(mut layout: crate::toolbar::Layout, width: f32, actions: f32, gutter: f32) -> crate::toolbar::Layout {
+    let width = (width - gutter).max(0.0);
     let mut rows = Vec::new();
     for original in layout.rows {
         let mut row = Vec::new();
@@ -195,7 +197,11 @@ pub(crate) fn wrap(mut layout: crate::toolbar::Layout, width: f32, actions: f32)
 }
 
 pub(super) fn placements(s: &State, width: f32) -> Vec<Placed> {
-    let mut panels = place(display_layout(s), (width - s.toolbar_actions.width(s.vintage_2005)).max(0.0), s.bar.editing);
+    // Leave a safe gutter at the left of both rows, including the snap
+    // magnet. Keep editor drag geometry and the vintage skin unchanged.
+    let gutter = if s.vintage_2005 || s.bar.editing { 0.0 } else { SAFE_GUTTER };
+    let mut panels = place(display_layout(s), (width - s.toolbar_actions.width(s.vintage_2005) - gutter).max(0.0), s.bar.editing);
+    for panel in &mut panels { panel.x += gutter; }
     if s.toolbar_actions.hint > 0.0 {
         let right_inset = if s.vintage_2005 { 20.0 } else { 124.0 };
         panels.push(Placed { panel: Panel::Hint, row: 0, idx: 0,
@@ -308,7 +314,7 @@ pub fn paint(ui: &mut Ui, s: &State, f: &FrameInfo, width: f32) {
         }
     }
     ui.c.fill_rect(Rect::new(0.0, h, width, 2.0),
-        if is_neon { Color::rgb(0x0ab326) } else { t.toolbar_line });
+        if is_neon { os_theme::design::lemon::MAIN.shade(-0.26) } else { t.toolbar_line });
     // Empty toolbar areas drag the window (registered first, so controls win).
     ui.hit(Rect::new(0.0, 0.0, width, h), Action::DragWindow, "");
 
@@ -1154,7 +1160,7 @@ fn menu_bar(ui: &mut Ui, c: &Ctx) {
                 else if english && title != "…" { menus::VINTAGE_TITLES[i] }
                 else { title };
             ui.c.text_center(font, r,
-                if is_neon { if hovered || open { Color::rgb(0xa0ff91) } else { neon_green() } }
+                if is_neon { if hovered || open { os_theme::design::lemon::HIGHLIGHT } else { neon_green() } }
                 else { t.menu_text }, label);
         }
         return;

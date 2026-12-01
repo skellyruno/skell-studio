@@ -949,7 +949,7 @@ fn row_h(m: &os_ui::kit::menu::Metrics, it: &Item) -> f32 {
 pub fn paint_dropdown(ui: &mut Ui, s: &State, menu: usize, k: f32) {
     if s.menu_sub.is_none()&&s.playlist.popup.is_some(){return;}
     let Some(m) = MENUS.get(menu) else { return };
-    let x0 = if super::lemon(ui) && !s.vintage_2005 {
+    let x0 = if (super::lemon(ui) || crate::settings_file::flag("skell_neon_toolbar", true)) && !s.vintage_2005 {
         // The dropdown is painted at popup scale, but its anchor uses toolbar font metrics.
         let old = ui.c.rescale(ui.c.scale / k * super::band_k(s));
         let start = modern_bar(ui.c).1[menu].1;

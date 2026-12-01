@@ -803,11 +803,22 @@ pub fn lists(available: &[Available], effects: &[Available], prefs: &Prefs, miss
 fn entries(list: &[Available], prefs: &Prefs, missing: &HashSet<String>) -> Vec<Entry> {
     let into = combined_into(list, prefs, missing);
     let shown: Vec<usize> = (0..list.len()).filter(|&i| into[i].is_none()).filter(|&i| { let u = list[i].desc.uid(); !prefs.is_hidden(&u) && !missing.contains(&u) && (list[i].desc.name!="ML Tape" || crate::workspace_visibility::shown("visible_plugin-tape")) && (list[i].desc.name!="ML Hall" || crate::workspace_visibility::shown("visible_plugin-hall")) }).collect();
+    // Only a different visible format of the same normalized name needs a
+    // suffix. Record mixed groups once instead of normalizing every pair.
+    let names: Vec<String> = shown.iter().map(|&i| base_name(&list[i].desc.name)).collect();
+    let mut formats: HashMap<&str, Option<Format>> = HashMap::with_capacity(shown.len());
+    for (&i, name) in shown.iter().zip(&names) {
+        let format = list[i].desc.format;
+        formats.entry(name.as_str()).and_modify(|f| {
+            if *f != Some(format) { *f = None; }
+        }).or_insert(Some(format));
+    }
     let mut v: Vec<Entry> = shown
         .iter()
-        .map(|&i| {
+        .zip(&names)
+        .map(|(&i, name)| {
             let d = &list[i].desc;
-            let twin = shown.iter().any(|&k| k != i && list[k].desc.format != d.format && base_name(&list[k].desc.name) == base_name(&d.name));
+            let twin = formats[name.as_str()].is_none();
             let public = crate::plugins::descriptor_display_name(d);
             let label = if twin { format!("{} ({})", strip_marker(public), format_label(d.format)) } else { public.to_owned() };
             let vendor = if crate::plugins::is_stock_brand(d) {
@@ -1230,6 +1241,43 @@ mod tests {
 
     /// Combining (spec: ui/plugin-manager.md §3): one entry per plugin in the preferred format, the next format when the
     /// preferred copy is hidden, format labels when combining is off.
+    #[test]
+    fn catalog_large_cache_preserves_indices_and_format_labels() {
+        let mut plugins = crate::plugins::Plugins::builtins();
+        let mut cache = Cache { version: 1, files: Vec::new() };
+        for i in 0..2500 {
+            for (format, ext) in [("clap", "clap"), ("vst3", "vst3")] {
+                cache.files.push(FileScan {
+                    path: format!("external/{i}.{ext}"), format: format.into(), size: 1, modified: 1,
+                    status: Status::Ok, error: String::new(), plugins: vec![Record {
+                        id: format!("vendor.test.{i}"), name: format!("Test synth {i:04}"), vendor: "Independent Test".into(),
+                        version: "1".into(), features: vec![], kind: "instrument".into(),
+                    }],
+                });
+            }
+        }
+        let base = plugins.available.len();
+        plugins.merge(&cache);
+        assert_eq!(plugins.available.len(), base + 5000);
+        let ids: Vec<_> = plugins.available.iter().map(|p|p.desc.uid()).collect();
+        let prefs = Prefs { combine: false, ..Prefs::default() };
+        let listed = entries(&plugins.available, &prefs, &plugins.missing);
+        assert_eq!(listed.iter().filter(|e| e.name.starts_with("Test synth ")).count(), 5000);
+        assert!(listed.iter().filter(|e| e.name.starts_with("Test synth ")).all(|e| e.label.ends_with(" (CLAP)") || e.label.ends_with(" (VST3)")));
+        // A rescan changes one descriptor and removes the other format;
+        // both old indices survive and the missing format no longer labels a twin.
+        cache.files[0].modified = 2;
+        cache.files[0].plugins[0].version = "2".into();
+        cache.files.remove(1);
+        plugins.merge(&cache);
+        assert_eq!(plugins.available.iter().map(|p|p.desc.uid()).collect::<Vec<_>>(), ids);
+        assert_eq!(plugins.available[base].desc.version, "2");
+        assert!(plugins.missing.contains(&ids[base + 1]));
+        let listed = entries(&plugins.available, &prefs, &plugins.missing);
+        assert_eq!(listed.iter().find(|e| e.uid == ids[base]).unwrap().label, "Test synth 0000");
+        assert!(!listed.iter().any(|e| e.uid == ids[base + 1]));
+    }
+
     #[test]
     fn formats_combine_by_preference() {
         let list = vec![

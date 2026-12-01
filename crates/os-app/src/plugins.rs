@@ -579,6 +579,16 @@ impl Plugins {
     pub fn merge(&mut self, cache: &crate::plugin_db::Cache) {
         let builtin: HashSet<String> = self.available.iter().chain(&self.effects).filter(|a| crate::project_plugins::is_builtin(&a.desc) || crate::master_assistant::is_bundled(&a.desc)).map(|a| a.desc.uid()).collect();
         let mut seen: HashSet<String> = builtin.clone();
+        // Retain first indices exactly, including any legacy duplicate identities.
+        // The scan cache can contain thousands of plug-ins: do not search every
+        // accumulated descriptor again for each cached entry.
+        let index = |list: &[Available]| {
+            let mut result = HashMap::with_capacity(list.len());
+            for (i, a) in list.iter().enumerate() { result.entry(a.desc.uid()).or_insert(i); }
+            result
+        };
+        let mut instruments = index(&self.available);
+        let mut effects = index(&self.effects);
         for f in cache.files.iter().filter(|f| f.status == crate::plugin_db::Status::Ok) {
             let Some(format) = os_host::Format::parse(&f.format) else { continue };
             let path = PathBuf::from(&f.path);
@@ -587,19 +597,22 @@ impl Plugins {
             for d in descs {
                 if retired_plasma(&d) { continue; }
                 let uid = d.uid();
-                let list = match d.kind {
-                    os_host::Kind::Instrument => &mut self.available,
-                    os_host::Kind::Effect => &mut self.effects,
+                let (list, index) = match d.kind {
+                    os_host::Kind::Instrument => (&mut self.available, &mut instruments),
+                    os_host::Kind::Effect => (&mut self.effects, &mut effects),
                     os_host::Kind::Other => continue,
                 };
                 if !seen.insert(uid.clone()) {
                     continue;
                 }
                 let stamp = (f.path.clone(), f.size, f.modified);
-                match list.iter().position(|a| a.desc.uid() == uid) {
+                match index.get(&uid).copied() {
                     Some(i) if self.stamps.get(&uid) == Some(&stamp) && list[i].desc == d => {}
                     Some(i) => list[i] = Available { lib: lib.clone(), desc: d },
-                    None => list.push(Available { lib: lib.clone(), desc: d }),
+                    None => {
+                        index.insert(uid.clone(), list.len());
+                        list.push(Available { lib: lib.clone(), desc: d });
+                    }
                 }
                 self.stamps.insert(uid, stamp);
             }

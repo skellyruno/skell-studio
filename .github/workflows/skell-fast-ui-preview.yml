@@ -122,6 +122,13 @@ jobs:
           if ($metadata.packages.name -contains "ml-plasma") { throw "Retired Plasma remains in the dependency graph" }
           cargo test --locked -p os-app --bin skell-studio retired_plasma -- --nocapture
           if ($LASTEXITCODE -ne 0) { throw "Retired Plasma regression" }
+      - name: Validate recording capture, routing and large-session track selection
+        shell: pwsh
+        run: |
+          foreach ($test in @("capture::tests", "mixer_recording::tests")) {
+            cargo test --locked -p os-app --bin skell-studio $test -- --test-threads=1
+            if ($LASTEXITCODE -ne 0) { throw "Recording regression: $test" }
+          }
       - name: Check Windows executable header
         shell: pwsh
         run: |

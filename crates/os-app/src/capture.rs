@@ -129,10 +129,12 @@ const RING: usize = 1 << 21;
 #[cfg(test)]
 pub(crate) static TEST_RECORDING: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+// Initialized by the control/recording thread, never by a device callback.
+static PRIMARY: OnceLock<Capture> = OnceLock::new();
+
 /// The one capture.
 pub fn capture() -> &'static Capture {
-    static C: OnceLock<Capture> = OnceLock::new();
-    C.get_or_init(|| Capture {
+    PRIMARY.get_or_init(|| Capture {
         ring: FrameRing::new(RING),
         on: AtomicBool::new(false),
         asio: AtomicBool::new(true),
@@ -163,7 +165,7 @@ pub(crate) fn push_test_timed(frames: usize, captured_at: Instant, at: impl Fn(u
 pub fn stop_group() {
     INPUT_GATE.store(false, Ordering::Release);
     while DISPATCHING.load(Ordering::Acquire) { std::thread::yield_now(); }
-    capture().stop();
+    if let Some(primary) = PRIMARY.get() { primary.stop(); }
     for c in EXTRA.iter().filter_map(OnceLock::get) { c.stop(); }
 }
 #[cfg(any(windows, test))]
@@ -173,8 +175,7 @@ pub fn push_inputs(asio: bool, frames: usize, at: impl Fn(usize, usize) -> f32) 
 
 fn push_inputs_at(asio: bool, frames: usize, captured_at: Option<Instant>, at: impl Fn(usize, usize) -> f32) {
     if !INPUT_GATE.load(Ordering::Acquire) || DISPATCHING.compare_exchange(false,true,Ordering::Acquire,Ordering::Relaxed).is_err() { return; }
-    if INPUT_GATE.load(Ordering::Acquire) && capture().on() {
-        let primary = capture();
+    if let Some(primary) = PRIMARY.get().filter(|c| INPUT_GATE.load(Ordering::Acquire) && c.on()) {
         let first = primary.frames();
         primary.push_source(asio, frames, &at);
         if !asio && primary.frames() != first {
@@ -459,14 +460,13 @@ impl Recorder {
             .spawn(move || {
                 let mut w = BufWriter::new(raw);
                 let mut buf = Vec::with_capacity(1 << 16);
+                let mut bytes = Vec::with_capacity(4 << 16);
                 let mut samples = 0u64;
                 loop {
                     let last = s.load(Ordering::Acquire);
                     buf.clear();
                     drain(&mut buf);
-                    for x in &buf {
-                        w.write_all(&x.to_le_bytes()).map_err(|e| e.to_string())?;
-                    }
+                    write_capture_block(&mut w, &buf, &mut bytes).map_err(|e| e.to_string())?;
                     samples += buf.len() as u64;
                     if last {
                         break;
@@ -515,6 +515,13 @@ impl Drop for Recorder {
     }
 }
 
+/// Serialize one drain in a batch, preserving every IEEE float bit.
+fn write_capture_block(w: &mut impl Write, samples: &[f32], bytes: &mut Vec<u8>) -> std::io::Result<()> {
+    bytes.clear();
+    bytes.extend(samples.iter().flat_map(|sample| sample.to_le_bytes()));
+    w.write_all(bytes)
+}
+
 /// Makes WAV `wav` (32-bit float stereo at `rate`) of the raw frames in `part` from frame `head` on; returns its frames.
 fn to_wav(part: &Path, wav: &Path, rate: u32, head: i64, frames: u64) -> std::io::Result<u64> {
     let skip = head.max(0) as u64;
@@ -522,7 +529,14 @@ fn to_wav(part: &Path, wav: &Path, rate: u32, head: i64, frames: u64) -> std::io
     let n = frames.saturating_sub(skip) + pad;
     let mut out = BufWriter::new(std::fs::OpenOptions::new().write(true).create_new(true).open(wav)?);
     os_engine::wav::write_f32_stereo_header(&mut out, rate, n)?;
-    out.write_all(&vec![0u8; (pad * 8) as usize])?;
+    // Keep silence-padding memory bounded, even for long pre-roll offsets.
+    let zeroes = [0u8; 8192];
+    let mut remaining = pad * 8;
+    while remaining != 0 {
+        let chunk = remaining.min(zeroes.len() as u64) as usize;
+        out.write_all(&zeroes[..chunk])?;
+        remaining -= chunk as u64;
+    }
     let mut r = std::fs::File::open(part)?;
     r.seek(SeekFrom::Start(skip.min(frames) * 8))?;
     std::io::copy(&mut r.take(frames.saturating_sub(skip) * 8), &mut out)?;
@@ -533,6 +547,19 @@ fn to_wav(part: &Path, wav: &Path, rate: u32, head: i64, frames: u64) -> std::io
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn recording_block_preserves_float_bits_and_reuses_scratch() {
+        let input = [0.0, -0.0, 0.25, -0.75, f32::INFINITY, f32::from_bits(0x7fc01234)];
+        let expected: Vec<_> = input.iter().flat_map(|x| x.to_le_bytes()).collect();
+        let mut scratch = Vec::with_capacity(1024);
+        let capacity = scratch.capacity();
+        let mut output = Vec::new();
+        write_capture_block(&mut output, &input, &mut scratch).unwrap();
+        write_capture_block(&mut output, &input[..3], &mut scratch).unwrap();
+        write_capture_block(&mut output, &[], &mut scratch).unwrap();
+        assert_eq!(output, [expected.as_slice(), &expected[..12]].concat());
+        assert_eq!(scratch.capacity(), capacity);
+    }
     #[test]
     fn recording_file_names_never_overwrite_an_existing_take() {
         let _lock=TEST_RECORDING.lock().unwrap_or_else(|e|e.into_inner());

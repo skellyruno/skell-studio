@@ -80,4 +80,14 @@ if ($playlistHash -eq $paletteHash) {
     throw "Plugin palette capture is byte-identical to playlist; expected an open palette."
 }
 $manifest += "Plugin palette distinct from playlist | SHA-256 $paletteHash"
+# A hidden or incorrectly routed settings page used to silently pass as the playlist.
+$settingsHashes = @{}
+foreach ($tab in $tabs) {
+    $file = "captures/settings-$tab-1920x1080.png"
+    $hash = (Get-FileHash $file -Algorithm SHA256).Hash
+    if ($hash -eq $playlistHash) { throw "Settings $tab rendered the playlist instead of the settings panel" }
+    if ($settingsHashes.ContainsKey($hash)) { throw "Settings $tab rendered the same pixels as $($settingsHashes[$hash])" }
+    $settingsHashes[$hash] = $tab
+}
+$manifest += "All $($tabs.Count) settings pages distinct from the playlist and each other."
 $manifest | Set-Content "captures/CAPTURE_MANIFEST.txt" -Encoding utf8

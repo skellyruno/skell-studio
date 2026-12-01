@@ -134,6 +134,15 @@ jobs:
         run: |
           cargo test --locked -p os-app --bin skell-studio plugin_ui_lock_respects_budget_when_idle_meter_is_stale -- --nocapture
           if ($LASTEXITCODE -ne 0) { throw "Hosted plug-in lock deadline regression" }
+      - name: Verify prepared note rules and isolated Debug capture visibility
+        shell: pwsh
+        run: |
+          foreach ($test in @("render_note_rules_are_prepared_and_rebuilt_with_the_graph", "harmony_audition_all_chord_notes_gaps_stop_and_rebuild")) {
+            cargo test --locked -p os-engine --lib $test -- --nocapture
+            if ($LASTEXITCODE -ne 0) { throw "Engine note regression: $test" }
+          }
+          cargo test --locked -p os-app --bin skell-studio explicit_debug_capture_does_not_change_saved_visibility -- --nocapture
+          if ($LASTEXITCODE -ne 0) { throw "Debug capture visibility regression" }
       - name: Check Windows executable header
         shell: pwsh
         run: |

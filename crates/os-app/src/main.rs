@@ -1737,6 +1737,8 @@ fn screenshot(args: &[String]) {
             other => path = Some(std::path::PathBuf::from(other)),
         }
     }
+    // Only this explicit screenshot request reveals the normally hidden Debug tab.
+    let _debug_capture = (settings == Some(views::settings::DEBUG)).then(crate::workspace_visibility::debug_for_capture);
     let mut app = App::new(path);
     if let Some(i) = insert {
         app.state.selected_mixer = i;

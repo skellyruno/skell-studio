@@ -1275,6 +1275,8 @@ pub struct Engine {
     /// instrument (spec: audio/note-rules.md).
     inst_notes: Vec<(usize, u32, notes::Note)>,
     note_voices: Vec<notes::Voices>,
+    /// Immutable for this engine graph; rebuilt with the channel state off the audio thread.
+    note_rules: Vec<notes::Rules>,
     /// Per instrument channel: the frames of the ticks its instrument missed (still busy after `BUSY_WAIT`) and the
     /// notes it missed (channel, note); both are made up when it is reached again, so it stays in time with the song.
     inst_owed: Vec<usize>,
@@ -1778,6 +1780,7 @@ impl Engine {
         };
         let mut pdc = pdc::Pdc::new(channels.len(), tracks.iter().map(|t| t.slot_on));
         pdc.manual = project.pdc_off;
+        let note_rules = channels.iter().map(|c| c.rules).collect();
         Engine {
             frozen_instrument_rows,
             peak_links: project.peak_links.iter().copied().map(|l|(l,0.)).collect(),
@@ -1868,6 +1871,7 @@ impl Engine {
             inst_tuning: Vec::new(),
             inst_notes: Vec::with_capacity(64),
             note_voices: vec![notes::Voices::default(); project.channels.len()],
+            note_rules,
             inst_owed: Vec::new(),
             inst_missed: Vec::new(),
             busy_until: None,
@@ -2090,11 +2094,14 @@ impl Engine {
     }
     fn audition_tick(&mut self,frames:usize){
         let count=self.audition.partition_point(|n|n.0<=self.audition_frame);
-        let events:Vec<_>=self.audition.drain(..count).collect();
-        for (_,ch,key,vel) in events {
+        // The due events are Copy. Note dispatch does not mutate this schedule,
+        // so avoid allocating a temporary vector on the audio thread.
+        for i in 0..count {
+            let (_,ch,key,vel) = self.audition[i];
             if vel==0 {if let Some(i)=self.audition_held.iter().position(|p|*p==(ch,key)){self.audition_held.remove(i);self.note_off(ch,key);}}
             else if !self.sounding.iter().any(|&(c,k,_)|c==ch&&k==key){self.note_on(ch,key,vel);self.audition_held.push((ch,key));}
         }
+        self.audition.drain(..count);
         self.audition_frame=self.audition_frame.saturating_add(frames as u64);
     }
 
@@ -4081,9 +4088,8 @@ impl Engine {
             });
         }
         self.inst_events.sort_by_key(|e| e.off);
-        let rules: Vec<notes::Rules> = self.channels.iter().map(|c| c.rules).collect();
         self.note_voices.resize(self.channels.len(), notes::Voices::default());
-        notes::apply(&self.inst_events, &rules, &mut self.note_voices, n as u32, &mut self.inst_notes);
+        notes::apply(&self.inst_events, &self.note_rules, &mut self.note_voices, n as u32, &mut self.inst_notes);
         let held = !self.inst_offs.is_empty()
             || self.sounding.iter().any(|&(c, _, end)| end == u64::MAX && self.channels.get(c).is_some_and(|ch| ch.instrument.0.is_some()));
         if held || !self.inst_events.is_empty() {
@@ -5985,6 +5991,36 @@ mod tests {
         let sound=render(p.clone());assert!(sound>0.001);
         let mut muted=p.clone();muted.mixer[2].volume=Some(0.);assert!(render(muted)<1e-6,"aux follows its destination fader");
         let mut main_muted=p;main_muted.mixer[1].volume=Some(0.);assert!(render(main_muted)>0.001,"aux bypasses the main output track");
+    }
+
+    #[test]
+    fn render_note_rules_are_prepared_and_rebuilt_with_the_graph() {
+        let mut p = project(vec![], vec![]);
+        p.channels = (0..256).map(|i| {
+            let mut c = channel();
+            c.index = i;
+            c.misc.max_poly = u32::from(i % 8);
+            c
+        }).collect();
+        let mut lib = SampleLibrary::default();
+        let mut e = Engine::new(&p, &mut lib, 48000, PlayMode::Pattern(1));
+        e.clear_schedule();
+        e.set_awake(true);
+        let ptr = e.note_rules.as_ptr();
+        assert_eq!(e.note_rules.len(), 256);
+        assert!(e.note_rules.iter().zip(&e.channels).all(|(r, c)| *r == c.rules));
+        let mut out = [0.0; 512];
+        for _ in 0..128 { e.process(&mut out); }
+        assert_eq!(e.note_rules.as_ptr(), ptr);
+        p.channels[5].misc.max_poly = 16;
+        p.channels[5].misc.mono = true;
+        let mut next = Engine::new(&p, &mut lib, 48000, PlayMode::Pattern(1));
+        next.clear_schedule();
+        next.continue_from(&mut e);
+        assert_eq!(next.note_rules[5].max, 16);
+        assert!(next.note_rules[5].mono);
+        assert!(next.note_rules.iter().zip(&next.channels).all(|(r, c)| *r == c.rules));
+        next.process(&mut out);
     }
 
     #[test]

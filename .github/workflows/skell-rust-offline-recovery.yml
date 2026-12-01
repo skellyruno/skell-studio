@@ -50,25 +50,49 @@ jobs:
           if-no-files-found: error
           retention-days: 30
           compression-level: 0
-      - name: Vendor locked workspace dependencies and test offline
+      - name: Fetch exact locked workspace dependencies without flattening source identities
         shell: bash
         run: |
           set -euo pipefail
           export PATH="$RUNNER_TEMP/skell-rust-smoke/bin:$PATH"
           export RUSTC="$RUNNER_TEMP/skell-rust-smoke/bin/rustc"
-          export CARGO_HOME="$RUNNER_TEMP/skell-vendor-fetch"
-          mkdir -p "$RUNNER_TEMP/skell-source-package/source/.cargo"
-          git archive HEAD | tar -x -C "$RUNNER_TEMP/skell-source-package/source"
-          cd "$RUNNER_TEMP/skell-source-package/source"
-          cargo vendor --locked --versioned-dirs offline-crates > .cargo/skell-offline.toml
-          export CARGO_HOME="$RUNNER_TEMP/skell-empty-offline-cargo"
-          export CARGO_TARGET_DIR="$RUNNER_TEMP/skell-offline-test-target"
-          cargo --config .cargo/skell-offline.toml test --locked --offline -p os-model
-          cd "$RUNNER_TEMP/skell-source-package"
-          tar -czf skell-studio-source-vendor.tar.gz source
-          sha256sum skell-studio-source-vendor.tar.gz > SHA256SUMS.txt
+          export CARGO_HOME="$RUNNER_TEMP/skell-cargo-fetch"
+          package="$RUNNER_TEMP/skell-source-package"
+          mkdir -p "$package/source" "$package/cargo-home"
+          git archive HEAD | tar -x -C "$package/source"
+          cd "$package/source"
+          # clap-sys 0.5.0 appears in both crates.io and a pinned Git source.
+          # Cargo's native caches preserve both source identities; cargo vendor
+          # cannot place these two distinct packages in one vendor directory.
+          cargo fetch --locked
+          cp -a "$CARGO_HOME/registry" "$CARGO_HOME/git" "$package/cargo-home/"
+          # Registry sources can be regenerated from verified cached .crate files.
+          rm -rf "$package/cargo-home/registry/src"
+          cd "$package"
+          tar -czf skell-studio-source-cache.tar.gz source cargo-home
+          sha256sum skell-studio-source-cache.tar.gz > SHA256SUMS.txt
           git -C "$GITHUB_WORKSPACE" rev-parse HEAD > SOURCE_COMMIT.txt
-          rm -rf source
+          rm -rf source cargo-home
+      - name: Verify restored cache in a new directory using locked offline Cargo
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="$RUNNER_TEMP/skell-rust-smoke/bin:$PATH"
+          export RUSTC="$RUNNER_TEMP/skell-rust-smoke/bin/rustc"
+          restored="$RUNNER_TEMP/skell-restored-source"
+          mkdir -p "$restored"
+          cd "$RUNNER_TEMP/skell-source-package"
+          sha256sum -c SHA256SUMS.txt
+          tar -xzf skell-studio-source-cache.tar.gz -C "$restored"
+          export CARGO_HOME="$restored/cargo-home"
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/skell-offline-test-target"
+          export CARGO_NET_OFFLINE=true
+          cd "$restored/source"
+          cargo metadata --locked --offline --format-version 1 > /dev/null
+          cargo test --locked --offline -p os-model
+          cargo test --locked --offline -p os-dsp
+          cd "$RUNNER_TEMP/skell-source-package"
+          { echo "cargo metadata --locked --offline: PASS"; echo "os-model: PASS"; echo "os-dsp: PASS"; rustc -Vv; cargo -V; } > VERIFICATION.txt
       - name: Upload tested source and dependency cache
         uses: actions/upload-artifact@v4
         with:

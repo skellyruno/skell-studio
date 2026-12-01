@@ -589,7 +589,7 @@ pub fn paint(ui: &mut Ui, s: &State, f: &FrameInfo) {
                 for k in 0..width {
                     let a=k*w.peaks.len()/width;
                     let b=((k+1)*w.peaks.len()/width).max(a+1).min(w.peaks.len());
-                    let (lo,hi)=w.peaks[a.min(w.peaks.len())..b].iter().fold((0f32,0f32),|(lo,hi),(l,h)|(lo.min(*l),hi.max(*h)));
+                    let (lo,hi)=w.range_peaks(a,b);
                     ui.c.line(block.x+k as f32,block.cy()-hi*block.h*0.45,block.x+k as f32,block.cy()-lo*block.h*0.45,1.0,t.accent);
                 }
             }

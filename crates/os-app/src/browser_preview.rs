@@ -320,7 +320,12 @@ mod tests {
         app.state.playlist_bar_w=100000.;app.state.playlist_scroll.0=0.;
         app.paint(&mut canvas,None);
         let wave=app.state.playlist.wave(&pathstr).unwrap();
-        assert!(wave.fine.borrow().is_some(),"deep zoom must load individual samples");
+        let deadline=std::time::Instant::now()+std::time::Duration::from_secs(5);
+        while wave.fine.borrow().is_none() && std::time::Instant::now()<deadline {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            app.state.playlist.poll_waveforms();
+        }
+        assert!(wave.fine.borrow().is_some(),"deep zoom must load individual samples asynchronously");
         let _=std::fs::remove_file(path);
 
         app.state.playlist_bar_w=100000.;

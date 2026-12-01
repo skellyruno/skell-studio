@@ -359,27 +359,7 @@ pub fn poll(app: &mut App) {
                                     window = Some((a as f64 * k, b as f64 * k));
                                 }
                             }
-                            let per = 64;
-                            let peaks = sample
-                                .left
-                                .chunks(per)
-                                .zip(sample.right.chunks(per))
-                                .map(|(l, r)| {
-                                    l.iter()
-                                        .zip(r)
-                                        .map(|(a, b)| (a + b) * 0.5)
-                                        .fold((f32::MAX, f32::MIN), |(lo, hi), v| {
-                                            (lo.min(v), hi.max(v))
-                                        })
-                                })
-                                .collect();
-                            pl::Wave {
-                                fine: std::cell::RefCell::new(None),
-                                rate: sample.rate,
-                                frames: sample.frames(),
-                                per,
-                                peaks,
-                            }
+                            pl::Wave::from_sample(&sample)
                         });
                     if stop.load(Ordering::Relaxed) || tx.send((path, wave, window)).is_err() {
                         break;

@@ -1191,10 +1191,7 @@ fn waveform(ui: &mut Ui, s: &State, g: &PGeom, c: &Clip, ch: u16, body: Body, co
     };
     let detail=crate::prefs::text("playlist_wave_detail").and_then(|v|v.parse::<u8>().ok()).unwrap_or(0);
     let fine=if detail>0 && ms_per_tick*frames_per_ms/ppt*px < w.per as f64 {
-        if w.fine.borrow().is_none() {
-            *w.fine.borrow_mut()=os_engine::sample::load_shared(std::path::Path::new(&crate::plugins::resolve_sample(&path))).ok();
-        }
-        w.fine.borrow().clone()
+        s.playlist.fine_wave(&path, &w)
     }else{None};
     // Peaks from `da` to `db` px into the body.
     let reversed=s.project.channel(ch).is_some_and(|ch|ch.sound.fx.flags&os_model::SampleFx::REVERSE!=0);

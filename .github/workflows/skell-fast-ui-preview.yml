@@ -15,7 +15,7 @@ on:
       - "crates/os-app/src/motion.rs"
       - "crates/os-app/src/anim.rs"
   pull_request:
-    branches: [main, feature/skell-fl-fst-presets-lynx-audit-20261120]
+    branches: [main, feature/skell-fl-fst-presets-lynx-audit-20261120, feature/skell-release-candidate-20261121]
     paths:
       - ".github/workflows/skell-fast-ui-preview.yml"
       - "Cargo.toml"
@@ -107,6 +107,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Mixer viewport regression" }
           cargo test --locked -p os-app --bin skell-studio overview_clip_tests
           if ($LASTEXITCODE -ne 0) { throw "Piano viewport regression" }
+      - name: Validate asynchronous waveform loading and exact thumbnail peaks
+        shell: pwsh
+        run: |
+          foreach ($test in @("deferred_waveforms_deduplicate_and_ignore_previous_project","rack_peak_blocks_match_full_scan","playlist_colorful_waveforms","browser_preview_options_and_playlist_menu","selection_fixes_sampler_reverse_updates_live_playlist_waveform","boosted_clip_waveform_stays_below_title")) {
+            cargo test --locked -p os-app --bin skell-studio $test -- --nocapture
+            if ($LASTEXITCODE -ne 0) { throw "Waveform regression: $test" }
+          }
       - name: Check Windows executable header
         shell: pwsh
         run: |

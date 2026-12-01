@@ -1900,6 +1900,14 @@ fn screenshot(args: &[String]) {
     let (w, h) = size.unwrap_or(((1920.0 * scale).round() as u32, (1080.0 * scale).round() as u32));
     let mut canvas = Canvas::new(w, h, scale).expect("canvas");
     app.paint(&mut canvas, None);
+    // Headless captures may wait for visual assets; the live renderer never waits.
+    if wait {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while app.state.playlist.waveform_busy() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+            if app.state.playlist.poll_waveforms() { app.paint(&mut canvas, None); }
+        }
+    }
     if settle_plugin_palette || menu.is_some() || settings.is_some() || browser_menu || lane_menu {
         // Capture settled real menus, palette and settings, not their first animated frame.
         std::thread::sleep(Duration::from_millis(300));

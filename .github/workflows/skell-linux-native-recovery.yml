@@ -1,0 +1,29 @@
+name: Skell Studio Linux native dependency recovery
+on:
+  pull_request:
+    branches: [feature/skell-release-candidate-20261121]
+    paths: [".github/workflows/skell-linux-native-recovery.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  recover-sdl2:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - name: Recover exact ML Plasma SDL2 source
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p native-cache
+          curl --fail --location --retry 3 --output native-cache/SDL2-2.30.9.tar.gz https://github.com/libsdl-org/SDL/releases/download/release-2.30.9/SDL2-2.30.9.tar.gz
+          cd native-cache
+          printf '%s  %s\n' 24b574f71c87a763f50704bbb630cbe38298d544a1f890f099a4696b1d6beba4 SDL2-2.30.9.tar.gz > SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+          tar -tzf SDL2-2.30.9.tar.gz >/dev/null
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SKELL-SDL2-2.30.9-OFFLINE
+          path: native-cache/
+          if-no-files-found: error
+          retention-days: 30

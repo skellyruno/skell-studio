@@ -32,10 +32,9 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: ${{ github.event_name == 'workflow_dispatch' && format('skell-fast-preview-manual-{0}', github.run_id) || format('skell-fast-preview-{0}', github.ref) }}
-  # Preserve the active interactive test build so repeated UI edits do not
-  # indefinitely prevent a downloadable optimized executable.
-  cancel-in-progress: false
+  group: ${{ github.event_name == 'pull_request' && format('skell-fast-preview-pr-{0}', github.event.pull_request.number) || format('skell-fast-preview-preserved-{0}', github.run_id) }}
+  # Only superseded PR checks may be canceled; preserve main/manual/other builds.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   windows-preview:
     runs-on: windows-latest
@@ -56,6 +55,11 @@ jobs:
           shared-key: skell-ui-preview-windows
           cache-on-failure: true
       - uses: mozilla-actions/sccache-action@v0.0.11
+      - name: Validate active source tree and retired paths
+        shell: pwsh
+        run: |
+          python scripts/verify_source_merge.py
+          if ($LASTEXITCODE -ne 0) { throw "Repository hygiene regression" }
       - name: Validate local QuickView PowerShell and dry-run plans
         shell: pwsh
         run: |

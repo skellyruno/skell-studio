@@ -579,20 +579,56 @@ fn overview(ui: &mut Ui, s: &State, l: &Layout, g: &Geom, notes: &[Note], ch: Op
     let (low, high) = channel_notes.clone().fold((u16::MAX, 0), |(lo, hi), n| (lo.min(n.key), hi.max(n.key)));
     let center = (f32::from(low) + f32::from(high)) / 2.0;
     let pitch_span = f32::from(high.saturating_sub(low)).max(1.0);
-    let clip = piano::active_clip(s);
+    // The active clip's window and rate do not change between notes. Avoid
+    // cloning the clip and resolving its source window for every mini-map dash.
+    let transform = piano::active_clip(s).map(|c| {
+        (f64::from(c.position), crate::playlist::window(s, &c).0, c.pattern_rate())
+    });
     ui.c.push_clip(Rect::new(track.x,track.y+1.,track.w,(track.h-2.).max(0.)));
     for n in channel_notes {
-        let position = clip.clone().map_or(f64::from(n.position), |c| {
-            f64::from(c.position) + (f64::from(n.position) - crate::playlist::window(s, &c).0) / c.pattern_rate()
+        let position = transform.map_or(f64::from(n.position), |(position, window, rate)| {
+            position + (f64::from(n.position) - window) / rate
         });
         let x = track.x + position as f32 / span * track.w;
-        let length = clip.clone().map_or(piano::shown_len(s, n) as f64, |c| piano::shown_len(s, n) as f64 / c.pattern_rate());
+        let shown = piano::shown_len(s, n) as f64;
+        let length = transform.map_or(shown, |(_, _, rate)| shown / rate);
         let w = (length as f32 / span * track.w).max(2.0);
         let h = if o.h >= 18.0 { 3.0 } else { 2.0 };
         let y = o.cy() - h / 2.0 - (f32::from(n.key) - center) / pitch_span * (o.h - h - 4.0);
         ui.c.fill_rect(Rect::new(x, y.round(), w, h), dash);
     }
     ui.c.pop_clip();
+}
+
+/// Preserve absolute bar numbers across signature changes while skipping bars
+/// entirely to the left of the ruler. The binary search uses the same pixel
+/// conversion as painting, including f32 rounding on very long timelines.
+fn visible_ruler_bars(g: &Geom, left_x: f32, end: f32) -> Vec<(u32, u32)> {
+    if g.x_of(0.0) >= left_x {
+        return g.bar_lines(end);
+    }
+    let mut out = Vec::new();
+    let mut preceding = 0u64;
+    for (i, &(start, bar, _)) in g.bars.iter().enumerate() {
+        if (start as f32) >= end { break; }
+        let next = g.bars.get(i + 1).map_or(u32::MAX, |r| r.0);
+        let stride = u64::from(bar.max(1));
+        let count = u64::from(next.saturating_sub(start)).div_ceil(stride);
+        let tick_at = |index: u64| u64::from(start) + index * stride;
+        let (mut lo, mut hi) = (0u64, count);
+        while lo < hi {
+            let mid = lo + (hi - lo) / 2;
+            if g.x_of(tick_at(mid) as f32) < left_x { lo = mid + 1; }
+            else { hi = mid; }
+        }
+        for index in lo..count {
+            let tick = tick_at(index) as u32;
+            if (tick as f32) >= end { break; }
+            out.push((tick, (preceding + index + 1) as u32));
+        }
+        preceding += count;
+    }
+    out
 }
 
 fn ruler(ui: &mut Ui, l: &Layout, g: &Geom, range: Option<(f32, f32)>, marker: u32, markers: &[(u32, String)]) {
@@ -616,7 +652,7 @@ fn ruler(ui: &mut Ui, l: &Layout, g: &Geom, range: Option<(f32, f32)>, marker: u
     // Bar numbers on the pattern's own bars (its time-signature markers, spec: ui/pattern-time-signature.md §2).
     let bar_px = g.ppt * g.bar as f32;
     let step = if bar_px < 30.0 { 4 } else if bar_px < 60.0 { 2 } else { 1 };
-    for (tick, n) in g.bar_lines(g.scroll_x + l.grid.w / g.ppt) {
+    for (tick, n) in visible_ruler_bars(g, l.grid.x - 40.0, g.scroll_x + l.grid.w / g.ppt) {
         let x = g.x_of(tick as f32);
         if (n - 1) % step != 0 || x < l.grid.x - 40.0 {
             continue;
@@ -1078,6 +1114,33 @@ fn lane_menu(ui: &mut Ui, s: &State, l: &Layout, k: f32) {
 #[cfg(test)]
 mod overview_clip_tests{
     use super::*;
+    #[test]
+    fn scrolled_ruler_preserves_absolute_bar_numbers_and_signature_boundaries() {
+        let app = crate::app::App::new(None);
+        let mut g = Geom::timeline(&app.state, Rect::new(73.0, 64.0, 900.0, 400.0));
+        g.bars = vec![(0, 96, 24), (1001, 72, 24), (3479, 60, 20)];
+        for ppt in [0.03125, 0.25, 1.5] {
+            g.ppt = ppt;
+            for scroll in [-100.0, 0.0, 120.25, 1001.0, 3479.0, 6500.5, 2_000_000.0] {
+                g.scroll_x = scroll;
+                let left = g.grid.x - 40.0;
+                let end = g.scroll_x + g.grid.w / g.ppt;
+                let expected: Vec<_> = g.bar_lines(end).into_iter()
+                    .filter(|&(tick, _)| g.x_of(tick as f32) >= left).collect();
+                let actual: Vec<_> = visible_ruler_bars(&g, left, end).into_iter()
+                    .filter(|&(tick, _)| g.x_of(tick as f32) >= left).collect();
+                assert_eq!(actual, expected, "scroll={scroll}, ppt={ppt}");
+            }
+        }
+        // A short visible window near the maximum tick must not enumerate
+        // billions of bars from the origin.
+        g.bars = vec![(0, 1, 1)];
+        g.ppt = 1.0;
+        g.scroll_x = 4_000_000_000.0;
+        let bars = visible_ruler_bars(&g, g.grid.x - 40.0, g.scroll_x + 1024.0);
+        assert!(!bars.is_empty() && bars.len() < 2048);
+        assert!(bars.iter().all(|&(tick, number)| number == tick + 1));
+    }
     #[test]
     fn long_repeat_note_skips_hidden_intervals_without_changing_alignment() {
         for left in [0.0, 10.0, 31.5, 1000.25, 1_000_000.0] {

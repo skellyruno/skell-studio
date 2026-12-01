@@ -2128,9 +2128,12 @@ impl Engine {
     }
 
     pub fn note_for(&mut self, channel: usize, key: u16, velocity: u8, frames: u64) {
-        let children=self.channels.get(channel).map(|c|c.stack.clone()).unwrap_or_default();
+        let children = self.channels.get(channel).map_or(0, |c| c.stack.len());
         self.note_for_one(channel,key,velocity,frames);
-        for child in children {self.note_for_one(child,key,velocity,frames);}
+        for j in 0..children {
+            let child = self.channels[channel].stack[j];
+            self.note_for_one(child,key,velocity,frames);
+        }
     }
     fn note_for_one(&mut self,channel:usize,key:u16,velocity:u8,frames:u64){
         if !self.has_instrument(channel) {
@@ -2397,9 +2400,12 @@ impl Engine {
     /// `note_on` on MIDI channel `midi` (0..15): an instrument channel's plugin gets the note, and its end, on it (MIDI
     /// channel through, spec: ui/channel-rack.md §18); other channels ignore it. A stacked channel's children play too.
     pub fn note_on_midi(&mut self, channel: usize, key: u16, velocity: u8, midi: u8) {
-        let children=self.channels.get(channel).map(|c|c.stack.clone()).unwrap_or_default();
+        let children = self.channels.get(channel).map_or(0, |c| c.stack.len());
         self.note_on_one(channel,key,velocity,midi);
-        for child in children {self.note_on_one(child,key,velocity,midi);}
+        for j in 0..children {
+            let child = self.channels[channel].stack[j];
+            self.note_on_one(child,key,velocity,midi);
+        }
     }
     fn note_on_one(&mut self,channel:usize,key:u16,velocity:u8,midi:u8){
         let Some(ch) = self.channels.get(channel) else { return };
@@ -2452,9 +2458,12 @@ impl Engine {
 
     /// Release a live note with a short fade.
     pub fn note_off(&mut self, channel: usize, key: u16) {
-        let children=self.channels.get(channel).map(|c|c.stack.clone()).unwrap_or_default();
+        let children = self.channels.get(channel).map_or(0, |c| c.stack.len());
         self.note_off_one(channel,key);
-        for child in children {self.note_off_one(child,key);}
+        for j in 0..children {
+            let child = self.channels[channel].stack[j];
+            self.note_off_one(child,key);
+        }
     }
     fn note_off_one(&mut self,channel:usize,key:u16){
         if self.has_instrument(channel) && self.sounding.iter().any(|&(c, k, end)| c == channel && k == key && end == u64::MAX) {
@@ -3859,7 +3868,7 @@ impl Engine {
                 self.start_trigger(t, step);
             }
         }
-        let mut slides = Vec::new();
+        let first = self.next_trigger;
         while let Some(t) = self.triggers.get(self.next_trigger).copied() {
             if t.tick > tick {
                 break;
@@ -3869,7 +3878,7 @@ impl Engine {
                 continue;
             }
             if t.slide {
-                slides.push(t);
+                continue;
             } else if self.channels[t.channel].layer.is_some() {
                 self.hand_on(t, step);
             } else {
@@ -3877,8 +3886,11 @@ impl Engine {
             }
         }
         // Slide notes take effect after the tick's note starts (spec: audio/timing.md "What a tick does").
-        for t in slides {
-            self.start_slide(t);
+        // The immutable schedule already holds these events; replay the
+        // consumed range instead of allocating a temporary slide vector.
+        for i in first..self.next_trigger {
+            let t = self.triggers[i];
+            if t.tick == tick && t.slide { self.start_slide(t); }
         }
         self.step_slides();
     }
@@ -3893,9 +3905,12 @@ impl Engine {
     /// A slide note on a layer moves the voices the layer's notes started, on all its children; a slide note on a
     /// child does not move those (spec: audio/note-rules.md "Layer channels").
     fn start_slide(&mut self, t: Trigger) {
-        let children=self.channels[t.channel].stack.clone();
+        let children = self.channels[t.channel].stack.len();
         self.start_slide_one(t);
-        for child in children {self.start_slide_one(Trigger{channel:child,..t});}
+        for j in 0..children {
+            let child = self.channels[t.channel].stack[j];
+            self.start_slide_one(Trigger{channel:child,..t});
+        }
     }
     fn start_slide_one(&mut self,t:Trigger){
         let n = t.end.map_or(0, |e| e.saturating_sub(t.tick)).min(u64::from(u32::MAX - 1)) as u32;
@@ -3958,9 +3973,12 @@ impl Engine {
 
     /// Starts one note or audio clip: a voice of the engine's sampler, or a note at the channel's instrument.
     fn start_trigger(&mut self, t: Trigger, step: u64) {
-        let children=self.channels[t.channel].stack.clone();
+        let children = self.channels[t.channel].stack.len();
         self.start_trigger_one(t,step);
-        for child in children {self.start_trigger_one(Trigger{channel:child,..t},step);}
+        for j in 0..children {
+            let child = self.channels[t.channel].stack[j];
+            self.start_trigger_one(Trigger{channel:child,..t},step);
+        }
     }
     fn start_trigger_one(&mut self,t:Trigger,step:u64){
         // A channel that is off starts no notes (`switch_channel`); an audio clip starts, silenced by its level.
@@ -4207,12 +4225,10 @@ impl Engine {
                 if target >= self.bus.len() {
                     break;
                 }
-                let mut buf = aux.clone();
                 if let Some(pad) = self.pdc.aux_pad.get_mut(c).and_then(|pads| pads.get_mut(p)) {
-                    pad.run(&mut buf);
-                }
-                for (x, s) in self.bus[target].iter_mut().zip(&buf) {
-                    *x += *s;
+                    pad.add_to(aux, &mut self.bus[target]);
+                } else {
+                    for (x, s) in self.bus[target].iter_mut().zip(aux) { *x += *s; }
                 }
             }
         }

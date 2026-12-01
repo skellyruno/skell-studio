@@ -23,6 +23,10 @@ on:
       - "scripts/skell-quickview.ps1"
       - "Skell-QuickView.cmd"
       - "crates/os-app/src/**"
+      - "crates/os-engine/**"
+      - "crates/os-model/**"
+      - "crates/os-dsp/**"
+      - "Cargo.lock"
   workflow_dispatch:
 permissions:
   contents: read
@@ -70,6 +74,46 @@ jobs:
       - name: Compile optimized Windows interactive test executable
         shell: pwsh
         run: cargo build --locked --profile skell-preview -p os-app --bin skell-studio
+      - name: Check Windows executable header
+        shell: pwsh
+        run: |
+          $exe = "target/skell-preview/skell-studio.exe"
+          if (-not (Test-Path $exe)) { throw "Skell Studio executable not found" }
+          $bytes = [IO.File]::ReadAllBytes((Resolve-Path $exe))
+          if ($bytes.Length -lt 1048576 -or $bytes[0] -ne 0x4d -or $bytes[1] -ne 0x5a) {
+            throw "Skell Studio Windows executable header/size invalid"
+          }
+          (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower() | Set-Content "target/skell-preview/skell-studio.exe.sha256"
+      - name: Smoke-test the integrated experimental executable
+        shell: pwsh
+        env:
+          SKELL_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          $actual = (git rev-parse HEAD).Trim()
+          if ($actual -ne $env:SKELL_SOURCE_SHA) { throw "Wrong executable source revision" }
+          $exe = (Resolve-Path "target/skell-preview/skell-studio.exe").Path
+          $proc = Start-Process -FilePath $exe -ArgumentList @("--screenshot","engine-smoke.png","--design","Skell","--view","playlist","--size","1280x720","--no-rack") -PassThru -NoNewWindow
+          try {
+            if (-not $proc.WaitForExit(60000)) {
+              Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+              throw "Experimental renderer timed out"
+            }
+            if ($proc.ExitCode -ne 0) { throw "Experimental renderer failed" }
+          } finally { $proc.Dispose() }
+          if (-not (Test-Path engine-smoke.png) -or (Get-Item engine-smoke.png).Length -lt 16000) { throw "Missing or tiny renderer smoke image" }
+          "Commit: $actual" | Set-Content target/skell-preview/EXPERIMENTAL_BUILD.txt
+          "Optimized experimental executable: compiled and renderer smoke-tested; full regression gates and physical audio testing are separate." | Add-Content target/skell-preview/EXPERIMENTAL_BUILD.txt
+      - name: Upload newest experimental executable before extended validation
+        uses: actions/upload-artifact@v4
+        with:
+          name: SkellStudio-Windows-Experimental-Engine
+          path: |
+            target/skell-preview/skell-studio.exe
+            target/skell-preview/skell-studio.exe.sha256
+            target/skell-preview/EXPERIMENTAL_BUILD.txt
+            engine-smoke.png
+          if-no-files-found: error
+          retention-days: 14
       - name: Run playlist track-label fit regression
         shell: pwsh
         run: cargo test --locked -p os-app --bin skell-studio track_label_font_tests -- --nocapture
@@ -137,22 +181,12 @@ jobs:
       - name: Verify prepared note rules and isolated Debug capture visibility
         shell: pwsh
         run: |
-          foreach ($test in @("render_note_rules_are_prepared_and_rebuilt_with_the_graph", "harmony_audition_all_chord_notes_gaps_stop_and_rebuild")) {
+          foreach ($test in @("render_note_rules_are_prepared_and_rebuilt_with_the_graph", "harmony_audition_all_chord_notes_gaps_stop_and_rebuild", "mpe_reuses_message_buffer_through_dense_notes_and_seeks", "direct_aux_mix_matches_copy_delay_mix_and_preserves_history")) {
             cargo test --locked -p os-engine --lib $test -- --nocapture
             if ($LASTEXITCODE -ne 0) { throw "Engine note regression: $test" }
           }
           cargo test --locked -p os-app --bin skell-studio explicit_debug_capture_does_not_change_saved_visibility -- --nocapture
           if ($LASTEXITCODE -ne 0) { throw "Debug capture visibility regression" }
-      - name: Check Windows executable header
-        shell: pwsh
-        run: |
-          $exe = "target/skell-preview/skell-studio.exe"
-          if (-not (Test-Path $exe)) { throw "Skell Studio executable not found" }
-          $bytes = [IO.File]::ReadAllBytes((Resolve-Path $exe))
-          if ($bytes.Length -lt 1048576 -or $bytes[0] -ne 0x4d -or $bytes[1] -ne 0x5a) {
-            throw "Skell Studio Windows executable header/size invalid"
-          }
-          (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower() | Set-Content "target/skell-preview/skell-studio.exe.sha256"
       - name: Capture real Skell renderer screenshots at 3 window sizes
         shell: pwsh
         run: ./scripts/ci_capture_skell_ui.ps1

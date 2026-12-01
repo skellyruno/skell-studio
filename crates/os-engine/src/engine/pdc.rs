@@ -43,6 +43,29 @@ impl Pad {
         self.at = 0;
     }
 
+    /// Mix a delayed auxiliary output directly into a destination without
+    /// copying the instrument's buffer. Advance the delay for all source
+    /// frames even when the destination is shorter.
+    pub fn add_to(&mut self, src: &[f32], dst: &mut [f32]) {
+        let n = self.line.len();
+        if n == 0 {
+            for (d, s) in dst.iter_mut().zip(src) { *d += *s; }
+            return;
+        }
+        let mut frames = src.chunks_exact(2);
+        for (i, f) in frames.by_ref().enumerate() {
+            let out = self.line[self.at];
+            self.line[self.at] = [f[0], f[1]];
+            self.at += 1;
+            if self.at == n { self.at = 0; }
+            if let Some(d) = dst.get_mut(i * 2) { *d += out[0]; }
+            if let Some(d) = dst.get_mut(i * 2 + 1) { *d += out[1]; }
+        }
+        if let Some(&last) = frames.remainder().first() {
+            if let Some(d) = dst.get_mut(src.len() - 1) { *d += last; }
+        }
+    }
+
     /// Delays interleaved stereo `buf` in place by the pad's length.
     pub fn run(&mut self, buf: &mut [f32]) {
         let n = self.line.len();
@@ -515,6 +538,28 @@ mod tests {
         let mut d = vec![9.0, 9.0, 0.0, 0.0];
         p.run(&mut d);
         assert_eq!(d, vec![0.0, 0.0, 9.0, 9.0], "a new length starts empty");
+    }
+
+    #[test]
+    fn direct_aux_mix_matches_copy_delay_mix_and_preserves_history() {
+        for delay in [0, 1, 7, 128] {
+            let mut original = Pad::default();
+            let mut direct = Pad::default();
+            original.set_len(delay);
+            direct.set_len(delay);
+            for (n, m) in [(256, 256), (17, 3), (2, 0), (1, 5), (0, 2), (513, 600), (64, 64)] {
+                let src: Vec<_> = (0..n).map(|i| (i as f32 * 0.7).sin()).collect();
+                let mut expected = vec![0.25; m];
+                let mut actual = expected.clone();
+                let mut copy = src.clone();
+                original.run(&mut copy);
+                for (d, s) in expected.iter_mut().zip(&copy) { *d += *s; }
+                direct.add_to(&src, &mut actual);
+                assert_eq!(expected, actual);
+                assert_eq!(original.line, direct.line);
+                assert_eq!(original.at, direct.at);
+            }
+        }
     }
 
     #[test]

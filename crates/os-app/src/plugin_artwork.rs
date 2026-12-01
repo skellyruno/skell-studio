@@ -10,7 +10,6 @@ fn native()->&'static Images{
     static DATA:OnceLock<Images>=OnceLock::new();
     DATA.get_or_init(||[
         (crate::master_assistant::NAME,include_bytes!("../assets/plugin-picker/master-assistant.png") as &[u8]),
-        (ml_plasma::NAME,include_bytes!("../assets/plugin-picker/ml-plasma.png") as &[u8]),
         ("ML Wave",include_bytes!("../assets/plugin-picker/lemon-wave.png") as &[u8]),
         ("ML Chop", include_bytes!("../assets/plugin-picker/chop.png") as &[u8]),
         ("ML Sampler", include_bytes!("../assets/plugin-picker/sampler.png") as &[u8]),

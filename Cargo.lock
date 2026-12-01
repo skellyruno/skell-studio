@@ -1516,6 +1516,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "fruity-compressor"
+version = "0.0.1"
+dependencies = [
+ "cc",
+ "lemon-small-fx",
+ "nih_plug",
+ "os-plugkit",
+ "os-ui",
+]
+
+[[package]]
 name = "futures"
 version = "0.3.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1683,6 +1694,18 @@ name = "glob"
 version = "0.3.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e4eba85ea1d0a966a983acd07deee566e67395d2d96b6fb39e62b5a833f1eb0b"
+
+[[package]]
+name = "gross-beat"
+version = "0.0.1"
+dependencies = [
+ "cc",
+ "lemon-small-fx",
+ "nih_plug",
+ "os-plugkit",
+ "os-theme",
+ "os-ui",
+]
 
 [[package]]
 name = "hash32"
@@ -2507,6 +2530,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f9f8bd3e56ce4dfc153cf470fffbfa98c7620958b312ca5c3a4b8d5181fd13c6"
 
 [[package]]
+name = "lynx-tune"
+version = "0.0.1"
+dependencies = [
+ "cc",
+ "lemon-small-fx",
+ "nih_plug",
+ "os-plugkit",
+ "os-ui",
+]
+
+[[package]]
 name = "mach2"
 version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2624,20 +2658,6 @@ dependencies = [
  "log",
  "wasi",
  "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "ml-plasma"
-version = "0.0.1"
-dependencies = [
- "os-clap",
- "os-engine",
- "os-host",
- "os-paths",
- "serde",
- "serde_json",
- "sha2",
- "zip",
 ]
 
 [[package]]
@@ -3281,7 +3301,6 @@ dependencies = [
  "libc",
  "libloading 0.8.9",
  "midir",
- "ml-plasma",
  "mp3lame-encoder",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
@@ -4378,40 +4397,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "dd538fb6910ac1099850255cf94a94df6551fbdd602454387d0adb2d1ca6dead"
 dependencies = [
  "serde",
-]
-
-[[package]]
-name = "gross-beat"
-version = "0.0.1"
-dependencies = [
- "os-theme",
- "cc",
- "lemon-small-fx",
- "nih_plug",
- "os-plugkit",
- "os-ui",
-]
-
-[[package]]
-name = "lynx-tune"
-version = "0.0.1"
-dependencies = [
- "cc",
- "lemon-small-fx",
- "nih_plug",
- "os-plugkit",
- "os-ui",
-]
-
-[[package]]
-name = "fruity-compressor"
-version = "0.0.1"
-dependencies = [
- "cc",
- "lemon-small-fx",
- "nih_plug",
- "os-plugkit",
- "os-ui",
 ]
 
 [[package]]

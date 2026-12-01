@@ -6550,7 +6550,7 @@ impl App {
             }
             SAct::Check(label) if crate::workspace_visibility::key(label).is_some() => {
                 crate::workspace_visibility::toggle(crate::workspace_visibility::key(label).unwrap());
-                if matches!(crate::workspace_visibility::key(label),Some("visible_plugin-tape" | "visible_plugin-hall" | "visible_plugin-plasma")){self.state.plugdb.rebuild(&self.plugins);}
+                if matches!(crate::workspace_visibility::key(label),Some("visible_plugin-tape" | "visible_plugin-hall")){self.state.plugdb.rebuild(&self.plugins);}
             }
             SAct::Button(crate::workspace_visibility::RESET) => {
                 crate::workspace_visibility::reset();

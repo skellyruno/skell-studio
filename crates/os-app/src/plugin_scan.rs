@@ -284,7 +284,8 @@ impl App {
     }
 
     /// A scan ended: its results are kept, the lists updated in place, the hint bar says what changed.
-    pub(crate) fn apply_scan(&mut self, cache: Cache) {
+    pub(crate) fn apply_scan(&mut self, mut cache: Cache) {
+        cache.prune_retired_plasma();
         let report = db::compare(&self.state.plugdb.cache, &cache);
         cache.save();
         self.plugins.merge(&cache);

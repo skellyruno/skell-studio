@@ -400,6 +400,13 @@ pub struct Plugins {
 /// How many gone instances `Plugins::stash` keeps.
 const STASH_MAX: usize = 64;
 
+/// Keep the retired bundled instrument out of old scan caches as well as new menus.
+pub(crate) fn retired_plasma(d: &Descriptor) -> bool {
+    d.id.eq_ignore_ascii_case("de.michaellane.ml-plasma")
+        || (d.vendor.eq_ignore_ascii_case("AQUILA")
+            && ["ML Plasma", "Skelly Plasma"].iter().any(|name| d.name.eq_ignore_ascii_case(name)))
+}
+
 /// Lemon Sampler compiled into Lemon Studio and hosted through its own CLAP entry, so sampler channels never depend on
 /// finding a `.clap` file (spec: plugins/lemon-sampler.md §7); Lemon Trio, Citrus, Smith, Lemon Slicer and Lemon Drum
 /// Sampler likewise (spec: plugins/lemon-3x-osc.md §6, plugins/citrus.md, plugins/smith.md, plugins/lemon-slicer.md §6,
@@ -417,10 +424,6 @@ pub fn builtin() -> Vec<Available> {
     let mut v = linked(&LIB, &lemon_sampler::LINKED_CLAP_ENTRY as *const _ as *const std::ffi::c_void, LEMON_SAMPLER);
     v.extend(linked(&OSC3, &lemon_3x_osc::LINKED_CLAP_ENTRY as *const _ as *const std::ffi::c_void, crate::osc3::LEMON_TRIO));
     v.extend(linked(&WAVE, &lemon_wave::LINKED_CLAP_ENTRY as *const _ as *const std::ffi::c_void, "ML Wave"));
-    match ml_plasma::library() {
-        Ok(lib) => v.extend(lib.plugins.iter().cloned().map(|desc| Available { lib: lib.clone(), desc })),
-        Err(error) => eprintln!("ML Plasma stock instrument: {error}"),
-    }
     v.extend(linked(&CHOP, &lemon_chop::LINKED_CLAP_ENTRY as *const _ as *const std::ffi::c_void, "ML Chop"));
     v.extend(linked(&CITRUS, &citrus::LINKED_CLAP_ENTRY as *const _ as *const std::ffi::c_void, crate::citrus::CITRUS));
     v.extend(linked(&SMITH, &smith::LINKED_CLAP_ENTRY as *const _ as *const std::ffi::c_void, crate::smith::SMITH));
@@ -582,6 +585,7 @@ impl Plugins {
             let descs: Vec<Descriptor> = f.plugins.iter().map(|r| r.descriptor(format, &path)).collect();
             let lib: Arc<dyn Library> = Arc::new(LazyLibrary { path: path.clone(), format, plugins: descs.clone(), real: OnceLock::new() });
             for d in descs {
+                if retired_plasma(&d) { continue; }
                 let uid = d.uid();
                 let list = match d.kind {
                     os_host::Kind::Instrument => &mut self.available,
@@ -1884,12 +1888,11 @@ pub const OLD_NAMES: [(&str, &str); 27] = [
 
 /// Public stock collection names, paired with stable internal names. Never use
 /// a display-name change to rewrite a VST3 class ID, CLAP ID or FL file ID.
-pub const SKELLY_NAMES: [(&str, &str); 36] = [
+pub const SKELLY_NAMES: [(&str, &str); 35] = [
     ("ML Sampler", "Skelly Sampler"),
     ("ML Trio", "Skelly Trio"),
     ("ML Citrus", "Skelly Citrus"),
     ("Smith", "Skelly Smith"),
-    ("ML Plasma", "Skelly Plasma"),
     ("ML Wave", "Skelly Wave"),
     ("ML Chop", "Skelly Chop"),
     ("Lemon Slicer", "Skelly Slicer"),

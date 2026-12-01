@@ -53,7 +53,6 @@ pub(crate) const GROUPS: &[(&str, &[(&str, &str)])] = &[
         ("Tesla shortcut", "visible_tesla"),
         ("Lemon Tape in plugin menus", "visible_plugin-tape"),
         ("Lemon Hall in plugin menus", "visible_plugin-hall"),
-        ("ML Plasma in plugin menus", ml_plasma::VISIBILITY),
         ("Tesla time stretch and pitch shift", "visible_tesla-stretch"),
         ("Tesla audio cleanup / Playlist cleanup action", "visible_tesla-cleanup"),
         ("Update button", "visible_update"),

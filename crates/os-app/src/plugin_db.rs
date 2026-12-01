@@ -320,7 +320,22 @@ pub struct Cache {
 
 impl Cache {
     pub fn load() -> Option<Cache> {
-        read_json(CACHE_FILE)
+        let mut cache: Cache = read_json(CACHE_FILE)?;
+        cache.prune_retired_plasma();
+        Some(cache)
+    }
+
+    /// Remove only the retired instrument from legacy cache records; keep
+    /// unrelated descriptors in multi-plugin bundles and preserve user files.
+    pub(crate) fn prune_retired_plasma(&mut self) {
+        self.files.retain_mut(|f| {
+            let path = Path::new(&f.path);
+            if retired_plasma_file(path) { return false; }
+            let Some(format) = Format::parse(&f.format) else { return true; };
+            let before = f.plugins.len();
+            f.plugins.retain(|r| !crate::plugins::retired_plasma(&r.descriptor(format, path)));
+            before == f.plugins.len() || !f.plugins.is_empty()
+        });
     }
 
     pub fn save(&self) {
@@ -484,8 +499,13 @@ fn walk(dir: &Path, depth: u32, formats: Formats, walked: &mut HashSet<(PathBuf,
 
 /// A file named like a built-in Lemon plugin, or like one by an earlier name (same plugin id): the built-in copy
 /// is used (a second copy in the process would share the built-in one's editor window class).
+fn retired_plasma_file(p: &Path) -> bool {
+    p.file_stem().is_some_and(|s| ["ML Plasma", "Skelly Plasma"].iter().any(|name| s.to_string_lossy().eq_ignore_ascii_case(name)))
+}
+
 fn builtin_file(p: &Path) -> bool {
-    let builtin = ["ML Plasma", "ML Wave", "ML Chop", crate::plugins::LEMON_SAMPLER, crate::plugins::LEMON_EQ, crate::plugins::PULP_FILTER, crate::plugins::PRESS, crate::osc3::LEMON_TRIO, crate::citrus::CITRUS, crate::smith::SMITH, crate::slicer::LEMON_SLICER, crate::drums::LEMON_DRUMS];
+    if retired_plasma_file(p) { return true; }
+    let builtin = ["ML Wave", "ML Chop", crate::plugins::LEMON_SAMPLER, crate::plugins::LEMON_EQ, crate::plugins::PULP_FILTER, crate::plugins::PRESS, crate::osc3::LEMON_TRIO, crate::citrus::CITRUS, crate::smith::SMITH, crate::slicer::LEMON_SLICER, crate::drums::LEMON_DRUMS];
     let old = crate::plugins::OLD_NAMES.map(|(old, _)| old);
     p.file_stem().is_some_and(|s| {
         let s = s.to_string_lossy();
@@ -782,7 +802,7 @@ pub fn lists(available: &[Available], effects: &[Available], prefs: &Prefs, miss
 
 fn entries(list: &[Available], prefs: &Prefs, missing: &HashSet<String>) -> Vec<Entry> {
     let into = combined_into(list, prefs, missing);
-    let shown: Vec<usize> = (0..list.len()).filter(|&i| into[i].is_none()).filter(|&i| { let u = list[i].desc.uid(); !prefs.is_hidden(&u) && !missing.contains(&u) && (list[i].desc.name!="ML Tape" || crate::workspace_visibility::shown("visible_plugin-tape")) && (list[i].desc.name!="ML Hall" || crate::workspace_visibility::shown("visible_plugin-hall")) && (list[i].desc.name != ml_plasma::NAME || crate::workspace_visibility::shown(ml_plasma::VISIBILITY)) }).collect();
+    let shown: Vec<usize> = (0..list.len()).filter(|&i| into[i].is_none()).filter(|&i| { let u = list[i].desc.uid(); !prefs.is_hidden(&u) && !missing.contains(&u) && (list[i].desc.name!="ML Tape" || crate::workspace_visibility::shown("visible_plugin-tape")) && (list[i].desc.name!="ML Hall" || crate::workspace_visibility::shown("visible_plugin-hall")) }).collect();
     let mut v: Vec<Entry> = shown
         .iter()
         .map(|&i| {
@@ -1168,25 +1188,31 @@ mod tests {
     }
 
     #[test]
-    fn ml_plasma_stock_visibility_and_upgrade_without_scan() {
+    fn retired_plasma_stays_out_of_stock_and_stale_scan_cache() {
         let mut plugins = crate::plugins::Plugins::builtins();
-        crate::settings_file::set_flag(ml_plasma::VISIBILITY, true);
+        let old = Cache { version: 1, files: vec![FileScan {
+            path: "old/renamed-plugin.clap".into(), format: "clap".into(), size: 1, modified: 1,
+            status: Status::Ok, error: String::new(), plugins: vec![Record {
+                id: "de.michaellane.ml-plasma".into(), name: "ML Plasma".into(), vendor: "AQUILA".into(),
+                version: "1".into(), features: vec![], kind: "instrument".into(),
+            }],
+        }] };
         for _ in 0..2 {
-            plugins.merge(&Cache::default());
+            plugins.merge(&old);
             let listed = lists(&plugins.available, &plugins.effects, &Prefs::default(), &plugins.missing);
-            let found: Vec<_> = listed.gens.iter().filter(|e| e.name == ml_plasma::NAME).collect();
-            assert_eq!(found.len(), 1, "the stock synth appears once after an update/rescan");
-            assert!(found[0].builtin);
-            assert_eq!(found[0].category, "Synth");
-            assert_eq!(found[0].vendor, BUILTIN_VENDOR);
-            assert!(!listed.fx.iter().any(|e| e.name == ml_plasma::NAME));
+            assert!(!plugins.available.iter().chain(&plugins.effects).any(|a| crate::plugins::retired_plasma(&a.desc)));
+            assert!(!listed.gens.iter().chain(&listed.fx).any(|e| e.name == "ML Plasma"));
         }
-        crate::settings_file::set_flag(ml_plasma::VISIBILITY, false);
-        let listed = lists(&plugins.available, &plugins.effects, &Prefs::default(), &plugins.missing);
-        assert!(!listed.gens.iter().any(|e| e.name == ml_plasma::NAME));
-        assert!(plugins.available.iter().any(|a| a.desc.id == ml_plasma::ID),
-            "hiding menus must preserve the library used by existing projects");
-        crate::settings_file::set_flag(ml_plasma::VISIBILITY, true);
+        let mut clean = old.clone();
+        clean.prune_retired_plasma();
+        assert!(clean.files.is_empty());
+        let mut mixed = old.clone();
+        mixed.files[0].plugins.push(Record { id: "another.synth".into(), name: "Other synth".into(), vendor: "Other vendor".into(), version: "1".into(), features: vec![], kind: "instrument".into() });
+        mixed.prune_retired_plasma();
+        assert_eq!(mixed.files[0].plugins.len(), 1);
+        assert_eq!(mixed.files[0].plugins[0].id, "another.synth");
+        assert!(builtin_file(Path::new("ML Plasma.clap")));
+        assert!(builtin_file(Path::new("Skelly Plasma.vst3")));
     }
 
     #[test]

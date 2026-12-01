@@ -114,6 +114,14 @@ jobs:
             cargo test --locked -p os-app --bin skell-studio $test -- --nocapture
             if ($LASTEXITCODE -ne 0) { throw "Waveform regression: $test" }
           }
+      - name: Verify retired Plasma is absent and legacy project state survives
+        shell: pwsh
+        run: |
+          $metadata = cargo metadata --locked --format-version 1 | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0) { throw "Cargo metadata failed" }
+          if ($metadata.packages.name -contains "ml-plasma") { throw "Retired Plasma remains in the dependency graph" }
+          cargo test --locked -p os-app --bin skell-studio retired_plasma -- --nocapture
+          if ($LASTEXITCODE -ne 0) { throw "Retired Plasma regression" }
       - name: Check Windows executable header
         shell: pwsh
         run: |

@@ -48,8 +48,13 @@ impl Config {
         (0..16).filter(|&c| self.member(c)).collect()
     }
     pub fn setup(self) -> Vec<[u8; 3]> {
+        let mut out = Vec::new();
+        self.setup_into(&mut out);
+        out
+    }
+    /// Append configuration messages to reusable caller-owned storage.
+    pub fn setup_into(self, out: &mut Vec<[u8; 3]>) {
         let c = self.valid();
-        let mut out = vec![];
         let mut rpn = |ch, n, v| {
             out.extend([
                 [0xb0 | ch, 101, 0],
@@ -61,10 +66,9 @@ impl Config {
         };
         rpn(c.manager(), 6, c.members);
         rpn(c.manager(), 0, 2);
-        for ch in c.channels() {
+        for ch in (0..16).filter(|&ch| c.member(ch)) {
             rpn(ch, 0, c.bend);
         }
-        out
     }
 }
 fn finite(v: f32, f: f32) -> f32 {

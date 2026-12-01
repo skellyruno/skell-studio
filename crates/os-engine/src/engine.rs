@@ -1161,6 +1161,8 @@ pub struct Engine {
     /// Mixer tracks in processing order: every track before the tracks it sends to.
     order: Vec<usize>,
     mpe:Vec<(usize,crate::mpe::Playback)>,
+    mpe_messages: Vec<[u8; 3]>,
+    mpe_ranges: Vec<(usize, std::ops::Range<usize>)>,
     triggers: Vec<Trigger>,
     next_trigger: usize,
     /// The main swing in force (0..=128): the project's, or what automation last set (`set_swing`); and whether a
@@ -1804,6 +1806,8 @@ impl Engine {
             bus: vec![Vec::new(); tracks.len()],
             tracks,
             order,
+            mpe_messages: Vec::with_capacity(mpe.len().saturating_mul(256)),
+            mpe_ranges: Vec::with_capacity(mpe.len()),
             mpe,
             swing: project.swing.unwrap_or(0).min(128),
             swung: triggers.iter().any(|t| t.swing.is_some()),
@@ -2047,11 +2051,29 @@ impl Engine {
     /// next tick as it came; a channel without one takes pitch bend (0xE0) as a bend of ±`bend_cents` from the centre
     /// on top of its pitch, and ignores the rest.
     pub fn midi(&mut self, channel: usize, bytes: [u8; 3], bend_cents: f64) {
-        if let Some((_,p))=self.mpe.iter_mut().find(|p|p.0==channel){let events=p.live_message(bytes);let children=self.channels.get(channel).map(|c|c.stack.clone()).unwrap_or_default();for b in events{self.midi_one(channel,b,0.);for &child in &children{self.midi_one(child,b,0.);}}return;}
-
-        let children=self.channels.get(channel).map(|c|c.stack.clone()).unwrap_or_default();
-        for child in children {self.midi_one(child,bytes,bend_cents);}
-        self.midi_one(channel,bytes,bend_cents);
+        if let Some((_, p)) = self.mpe.iter_mut().find(|p| p.0 == channel) {
+            self.mpe_messages.clear();
+            p.live_message_into(bytes, &mut self.mpe_messages);
+            self.dispatch_mpe(channel, 0..self.mpe_messages.len());
+            return;
+        }
+        let children = self.channels.get(channel).map_or(0, |c| c.stack.len());
+        for j in 0..children {
+            let child = self.channels[channel].stack[j];
+            self.midi_one(child, bytes, bend_cents);
+        }
+        self.midi_one(channel, bytes, bend_cents);
+    }
+    fn dispatch_mpe(&mut self, row: usize, range: std::ops::Range<usize>) {
+        let children = self.channels.get(row).map_or(0, |c| c.stack.len());
+        for at in range {
+            let b = self.mpe_messages[at];
+            self.midi_one(row, b, 0.);
+            for j in 0..children {
+                let child = self.channels[row].stack[j];
+                self.midi_one(child, b, 0.);
+            }
+        }
     }
     fn midi_one(&mut self, channel: usize, bytes:[u8;3],bend_cents:f64){
         let Some(ch) = self.channels.get_mut(channel) else { return };
@@ -3579,9 +3601,22 @@ impl Engine {
         let song_end = !self.looping && !self.live_only && self.end_tick > 0 && tick + 1 == self.end_tick;
         self.release_notes(tick, song_end);
         self.start_notes(tick);
-        let mut mpe_events=vec![];
-        for (row,p) in &mut self.mpe{p.pitch_offset=self.channels.get(*row).map_or(0.,ChannelState::hosted_shift);let on=!self.live_only&&self.channels.get(*row).is_some_and(|c|c.enabled);for b in p.tick(tick,on){mpe_events.push((*row,b));}}
-        for(row,b)in mpe_events{let children=self.channels.get(row).map(|c|c.stack.clone()).unwrap_or_default();self.midi_one(row,b,0.);for child in children{self.midi_one(child,b,0.);}}
+        self.mpe_messages.clear();
+        self.mpe_ranges.clear();
+        for (row, p) in &mut self.mpe {
+            p.pitch_offset = self.channels.get(*row).map_or(0., ChannelState::hosted_shift);
+            let on = !self.live_only && self.channels.get(*row).is_some_and(|c| c.enabled);
+            let start = self.mpe_messages.len();
+            p.tick_into(tick, on, &mut self.mpe_messages);
+            let end = self.mpe_messages.len();
+            if start != end { self.mpe_ranges.push((*row, start..end)); }
+        }
+        // Compute all channels' expressions before dispatch, as before. Only
+        // copy MIDI bytes and layer indices; midi_one never changes the stack.
+        for i in 0..self.mpe_ranges.len() {
+            let (row, range) = self.mpe_ranges[i].clone();
+            self.dispatch_mpe(row, range);
+        }
 
         self.audition_tick(len);
         if let Some(v)=&mut self.vocal_audition{v.mix(&mut self.bus[0][..len*2]);if !v.active(){self.vocal_audition=None;}}
@@ -11184,16 +11219,19 @@ mod tests {
             }
         }
         for parallel in [false,true] {
-            let mut p=song(vec![],vec![]);p.mixer=(0..2).map(os_model::MixerTrack::new).collect();
+            // Two independent inserts feeding the master give the graph parallel width.
+            let mut p=song(vec![],vec![]);p.mixer=(0..3).map(os_model::MixerTrack::new).collect();
             p.mixer[0].strip=[65535,65535,65535,65535,65535,5,3];
             p.mixer[0].eq[0][0]=1800;p.mixer[0].eq[1][0]=-1800;
             let mut lib=SampleLibrary::new(None);
             let mut e=Engine::new(&p,&mut lib,48000,PlayMode::Song);
+            e.set_threads(parallel.then(|| crate::parallel::Pool::new(2, None)));
             let seen=Arc::new(Mutex::new(Vec::new()));
             e.set_effect(0,0,Arc::new(Mutex::new(Observe(seen.clone()))));
             let input:Vec<f32>=(0..128).flat_map(|i|{let x=0.2*(i as f32*0.2).sin();[x,-x]}).collect();
-            e.bus[0]=input.clone();e.bus[1]=vec![0.;input.len()];
+            e.bus[0]=input.clone();e.bus[1]=vec![0.;input.len()];e.bus[2]=vec![0.;input.len()];
             let song=e.transport_at(0);e.mix(128,&song);
+            assert_eq!(e.multicore.ran, u64::from(parallel), "exercise both mixer paths");
             assert_eq!(*seen.lock().unwrap(),input,"master plugin must receive audio without native EQ/strip processing");
             assert!(e.bus[0].iter().any(|x|x.abs()>0.01));
         }

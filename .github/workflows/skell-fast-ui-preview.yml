@@ -129,6 +129,11 @@ jobs:
             cargo test --locked -p os-app --bin skell-studio $test -- --test-threads=1
             if ($LASTEXITCODE -ne 0) { throw "Recording regression: $test" }
           }
+      - name: Validate hosted plug-in UI lock deadlines
+        shell: pwsh
+        run: |
+          cargo test --locked -p os-app --bin skell-studio plugin_ui_lock_respects_budget_when_idle_meter_is_stale -- --nocapture
+          if ($LASTEXITCODE -ne 0) { throw "Hosted plug-in lock deadline regression" }
       - name: Check Windows executable header
         shell: pwsh
         run: |

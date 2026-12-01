@@ -190,7 +190,7 @@ fn sync_folder(root: &std::path::Path, list: &[Entry], effect: bool) -> std::io:
     } else {include_str!("../assets/native-generators-groups.json")}).unwrap_or_default();
     for entry in list {
         if known.contains(&entry.uid) {continue;}
-        let group = defaults.iter().find(|(_,names)|names.contains(&entry.name)).map(|(g,_)|g.as_str()).unwrap_or("Unsorted");
+        let group = defaults.iter().find(|(_,names)|names.iter().any(|name| normalized(name) == normalized(&entry.name))).map(|(g,_)|g.as_str()).unwrap_or("Unsorted");
         let dir=root.join(group); std::fs::create_dir_all(&dir)?;
         let label: String=entry.label.chars().map(|c|if c.is_control()||"<>:\"/\\|?*".contains(c){'_'}else{c}).take(90).collect();
         let id=entry.uid.bytes().fold(14695981039346656037u64,|h,b|(h^u64::from(b)).wrapping_mul(1099511628211));
@@ -270,15 +270,21 @@ fn section(s: &State, effect: bool, target: Target, nested: bool) -> Vec<PItem> 
         // Simple/vendor menus do not need to traverse or parse the personal database.
         let personal = personal_groups(effect);
         let defaults = if effect { include_str!("../assets/native-effects-groups.json") } else { include_str!("../assets/native-generators-groups.json") };
-        let groups: BTreeMap<String, Vec<String>> = personal.unwrap_or_else(|| crate::prefs::text(if effect { "fl_effect_groups" } else { "fl_generator_groups" })
-            .and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_else(|| serde_json::from_str(defaults).unwrap_or_default()));
+        let configured: Option<BTreeMap<String, Vec<String>>> = personal.or_else(|| crate::prefs::text(if effect { "fl_effect_groups" } else { "fl_generator_groups" }).and_then(|v| serde_json::from_str(&v).ok()));
+        let factory = configured.is_none();
+        let groups = configured.unwrap_or_else(|| serde_json::from_str(defaults).unwrap_or_default());
         if !groups.is_empty() {
             v.clear();
             let mut used = std::collections::HashSet::new();
             let mut folders = Folder::default();
+            let normalized_entries: Vec<_> = list.iter().map(|e| normalized(&e.name)).collect();
             for (group, names) in groups {
-                let es: Vec<_> = list.iter().filter(|e| names.iter().any(|n| n.strip_prefix('@').map_or_else(||normalized(n)==normalized(&e.name),|uid|uid==e.uid))).collect();
-                let unavailable: Vec<_> = names.iter().filter(|n|!n.starts_with('@') && !es.iter().any(|e|normalized(n)==normalized(&e.name))).collect();
+                // Normalize each folder name once, not for every installed plug-in.
+                let uids: std::collections::HashSet<_> = names.iter().filter_map(|n| n.strip_prefix('@')).collect();
+                let named: std::collections::HashSet<_> = names.iter().filter(|n| !n.starts_with('@')).map(|n| normalized(n)).collect();
+                let es: Vec<_> = list.iter().zip(&normalized_entries).filter(|(e, n)| uids.contains(e.uid.as_str()) || named.contains(*n)).map(|(e, _)| e).collect();
+                let matched: std::collections::HashSet<_> = es.iter().map(|e| normalized(&e.name)).collect();
+                let unavailable: Vec<_> = names.iter().filter(|n| !factory && !n.starts_with('@') && !matched.contains(&normalized(n))).collect();
                 if es.is_empty() && unavailable.is_empty() { continue; }
                 let mut folder = &mut folders;
                 for part in group.split(" / ").filter(|p| !p.is_empty()) { folder = folder.children.entry(part.to_owned()).or_default(); }

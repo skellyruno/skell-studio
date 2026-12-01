@@ -148,13 +148,18 @@ pub fn lock_between_blocks<'a, T: ?Sized>(m: &'a std::sync::Mutex<T>, meter: Opt
             Some(d) => d <= JUST || d >= IDLE,
         };
         if free {
-            // The audio thread holds it only while processing: a short wait if it just started another block.
-            return m.lock().ok();
+            // A recent meter timestamp is not a lock guarantee: another block
+            // or a hosted editor may already own this mutex. Never turn the
+            // bounded UI tick budget into an unbounded blocking lock.
+            match m.try_lock() {
+                Ok(guard) => return Some(guard),
+                Err(std::sync::TryLockError::Poisoned(_)) => return None,
+                Err(std::sync::TryLockError::WouldBlock) => {}
+            }
         }
-        if t0.elapsed() >= wait {
-            return None;
-        }
-        std::thread::sleep(Duration::from_micros(200));
+        let remaining = wait.saturating_sub(t0.elapsed());
+        if remaining.is_zero() { return None; }
+        std::thread::sleep(Duration::from_micros(200).min(remaining));
     }
 }
 
@@ -4874,6 +4879,18 @@ mod slot_tests {
             assert!(lock_for_tick(&fast, Some(&meter)).is_none(), "not between blocks");
         }
         assert!(t0.elapsed() < Duration::from_millis(16), "{:?}: the budget, not 30 waits", t0.elapsed());
+    }
+
+    #[test]
+    fn plugin_ui_lock_respects_budget_when_idle_meter_is_stale() {
+        // Same-thread ownership makes the old blocking acquisition deadlock.
+        let plugin = std::sync::Mutex::new(());
+        let held = plugin.lock().unwrap();
+        let meter = os_host::Meter::default();
+        assert!(lock_between_blocks(&plugin, Some(&meter), Duration::ZERO).is_none());
+        assert!(lock_between_blocks(&plugin, None, Duration::from_millis(1)).is_none());
+        drop(held);
+        assert!(lock_between_blocks(&plugin, Some(&meter), Duration::ZERO).is_some());
     }
 
     /// A long hold is remembered for a while, then fades.

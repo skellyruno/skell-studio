@@ -103,6 +103,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Main menu regression" }
           cargo test --locked -p os-app --bin skell-studio single_folder_search_does_not_visit_descendants
           if ($LASTEXITCODE -ne 0) { throw "Single folder browser regression" }
+          cargo test --locked -p os-app --bin skell-studio viewport_perf_tests
+          if ($LASTEXITCODE -ne 0) { throw "Mixer viewport regression" }
+          cargo test --locked -p os-app --bin skell-studio overview_clip_tests
+          if ($LASTEXITCODE -ne 0) { throw "Piano viewport regression" }
       - name: Check Windows executable header
         shell: pwsh
         run: |

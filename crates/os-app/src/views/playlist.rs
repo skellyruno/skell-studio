@@ -232,7 +232,9 @@ pub fn paint(ui: &mut Ui, s: &State, r: Rect, f: &FrameInfo) {
         let show_colors = crate::workspace_visibility::shown(crate::clip_picker::COLOR_VISIBILITY);
         let name_inset = if show_colors { 10.0 } else { 5.0 };
         ui.c.push_clip(list);
-        for (i, &src) in rows.items.iter().enumerate() {
+        let first = ((offset / pitch).floor() as usize).min(rows.items.len());
+        let end = (((offset + list.h) / pitch).ceil() as usize).min(rows.items.len()).max(first);
+        for (i, &src) in rows.items.iter().enumerate().take(end).skip(first) {
             let row = Rect::new(list.x, list.y + i as f32 * pitch - offset, list.w, pitch - 2.0);
             let visible = row.intersect(&list);
             if visible.is_empty() { continue; }

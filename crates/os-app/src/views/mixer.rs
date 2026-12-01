@@ -99,10 +99,17 @@ impl InsertBank {
     }
 
     fn visible(&self, scroll: f32, width: f32) -> impl Iterator<Item = (u16, InsertSlot)> + '_ {
-        self.slots.iter().copied().enumerate()
-            .filter(move |(_, slot)| slot.right() > scroll && slot.offset < scroll + width)
-            .map(|(i, slot)| (i as u16 + 1, slot))
+        let (first, end) = visible_insert_range(&self.slots, scroll, width);
+        self.slots[first..end].iter().copied().enumerate()
+            .map(move |(i, slot)| ((first + i) as u16 + 1, slot))
     }
+}
+
+/// Slots are in ascending screen order, including separator gutters.
+fn visible_insert_range(slots: &[InsertSlot], scroll: f32, width: f32) -> (usize, usize) {
+    let first = slots.partition_point(|slot| slot.right() <= scroll);
+    let end = slots.partition_point(|slot| slot.offset < scroll + width).max(first);
+    (first, end)
 }
 
 pub(crate) fn channel_span(s: &State, n: u16) -> (f32, f32) {
@@ -380,7 +387,17 @@ fn cables(ui: &mut Ui, s: &State, strips: Rect, area: Rect, bottom: f32, bank: &
     let (ay, ky) = (bottom - 38.0, bottom - 40.0);
     let cur = s.selected_mixer;
     let from = (socket_x(cur), ay);
-    let sends: Vec<(u16, f64)> = (0..=mx::inserts(s)).filter(|&n| n != cur).filter_map(|n| Some((n, mx::send(s, cur, n)?))).collect();
+    // Read the selected track once; a sparse routing graph need not probe
+    // every destination and repeatedly search the mixer for its source.
+    let mut sends: Vec<(u16, f64)> = mx::track(s, cur).map_or_else(Vec::new, |track| {
+        let limit = mx::inserts(s);
+        track.routes.iter().copied()
+            .filter(|&n| n != cur && n <= limit)
+            .map(|n| (n, track.send_levels.iter().find(|(d, _)| *d == n).map_or(0.8, |&(_, l)| l)))
+            .collect()
+    });
+    sends.sort_by_key(|&(n, _)| n);
+    sends.dedup_by_key(|entry| entry.0);
     if sends.iter().any(|&(n, _)| cur == 0 || n == 0) {
         master_cable_scroll_region(ui, s, strips, area, bottom);
     }
@@ -1605,4 +1622,25 @@ pub(crate) fn mixer_height_for_editor(height:f32)->f32{FIXED_H+(height+23.)*(REF
 // Native channel-strip and full-mixer controls share the selected finish.
 fn console_knob(ui: &mut Ui, id: KnobId, x:f32, y:f32, r:f32, value:f32, color:Color, hover:bool) {
     console_skin::knob(ui,id,x,y,r,value,color,hover);
+}
+
+#[cfg(test)]
+mod viewport_perf_tests {
+    use super::*;
+    #[test]
+    fn visible_bank_matches_original_intersection_at_fractional_scroll() {
+        let mut end = 0.0;
+        let slots: Vec<_> = (0..512).map(|i| {
+            let slot = InsertSlot { offset: end, gutter: if i % 7 == 0 { 9.0 } else { 0.0 }, width: 32.0 + (i % 5) as f32 * 13.0 };
+            end = slot.right();
+            slot
+        }).collect();
+        for scroll in [-10.0, 0.0, 32.0, 41.0, 164.5, 5000.75, end - 10.0, end + 100.0] {
+            for width in [1.0, 100.0, 1920.0] {
+                let expected: Vec<_> = slots.iter().enumerate().filter(|(_, slot)| slot.right() > scroll && slot.offset < scroll + width).map(|(i, _)| i).collect();
+                let (a, b) = visible_insert_range(&slots, scroll, width);
+                assert_eq!((a..b).collect::<Vec<_>>(), expected);
+            }
+        }
+    }
 }

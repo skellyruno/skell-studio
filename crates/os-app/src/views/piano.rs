@@ -112,6 +112,14 @@ fn harmony_boxes(ui:&mut Ui,s:&State,x:f32,y:f32,w:f32,h:f32) {
     }
 }
 
+fn first_visible_repeat(position: u32, interval: u32, left_tick: f32) -> u64 {
+    let start = u64::from(position);
+    let step = u64::from(interval.max(1));
+    let left = left_tick.floor().max(0.0) as u64;
+    let count = (left.saturating_sub(start) / step).saturating_sub(1).max(1);
+    start.saturating_add(count.saturating_mul(step))
+}
+
 pub fn paint(ui: &mut Ui, s: &State, r: Rect, f: &FrameInfo) {
     let t = ui.t;
     let channel = s.project.channels.get(s.selected_channel);
@@ -143,6 +151,12 @@ pub fn paint(ui: &mut Ui, s: &State, r: Rect, f: &FrameInfo) {
     let pat = s.project.patterns.iter().find(|p| p.number == s.pattern);
     let notes: &[Note] = pat.map_or(&[], |p| &p.notes);
     let sel = s.piano.selection(s.pattern, ch);
+    // Build a membership mask only when needed. Selecting thousands of notes
+    // must not turn every note and velocity paint into a linear selection scan.
+    let mut selected_notes = if sel.is_empty() { Vec::new() } else { vec![false; notes.len()] };
+    for &i in &sel {
+        if let Some(selected) = selected_notes.get_mut(i) { *selected = true; }
+    }
     // Only a ruler time selection shades the grid, and only its columns (§10).
     let range = s.piano.range.map(|(a, b)| (g.x_of(a as f32), g.x_of(b as f32)));
 
@@ -222,7 +236,7 @@ pub fn paint(ui: &mut Ui, s: &State, r: Rect, f: &FrameInfo) {
         if vis.w <= 0.0 || vis.h <= 0.0 {
             continue;
         }
-        let selected = sel.contains(&i);
+        let selected = selected_notes.get(i).copied().unwrap_or(false);
         let hint = format!("{}  -  velocity {}%", key_name(i32::from(n.key)), (u32::from(n.velocity) * 100 + 64) / 128);
         ui.hit(vis, Action::PianoNote(i), hint);
         let (top, bottom, rim, text) = if selected {
@@ -265,15 +279,18 @@ pub fn paint(ui: &mut Ui, s: &State, r: Rect, f: &FrameInfo) {
         }
         // A repeating note shows a tick at every repeat interval inside its body (spec §7a).
         if let Some(iv) = n.repeat_ticks(s.project.ppq) {
-            let end = n.position + piano::shown_len(s, n);
-            let mut at = n.position + iv;
-            let px = g.x_of((n.position + iv) as f32) - g.x_of(n.position as f32);
-            while at < end && px >= 2.0 {
+            let end = n.position.saturating_add(piano::shown_len(s, n));
+            let px = g.x_of(n.position.saturating_add(iv) as f32) - g.x_of(n.position as f32);
+            // Jump straight to the visible repeat interval, retaining one
+            // interval of slack for floating point rounding at the left edge.
+            let mut at = first_visible_repeat(n.position, iv, g.tick_at(l.grid.x));
+            while at < u64::from(end) && px >= 2.0 {
                 let x = g.x_of(at as f32).floor();
+                if x >= l.grid.right() { break; }
                 if x >= l.grid.x && x < l.grid.right() {
                     ui.c.fill_rect(Rect::new(x, body.y, 1.0, body.h), rim);
                 }
-                at += iv;
+                at += u64::from(iv);
             }
         }
         // A slide note shows a small filled triangle at its right end, a note with its own portamento switch a small
@@ -380,7 +397,7 @@ pub fn paint(ui: &mut Ui, s: &State, r: Rect, f: &FrameInfo) {
         ui.c.polyline(&[(x - 2.5, y + 4.), (x, y + 6.5), (x + 2.5, y + 4.)], 1., ink);
     }
 
-    velocity_panel(ui, s, &l, &g, notes, ch, &sel);
+    velocity_panel(ui, s, &l, &g, notes, ch, &sel, &selected_notes);
     resize_zones(ui, s, Win::PianoRoll, outer);
 }
 
@@ -856,7 +873,7 @@ fn grid_rows(ui: &mut Ui, s: &State, l: &Layout, g: &Geom, clip: Rect, selecting
     ui.c.pop_clip();
 }
 
-fn velocity_panel(ui: &mut Ui, s: &State, l: &Layout, g: &Geom, notes: &[Note], ch: Option<u16>, sel: &[usize]) {
+fn velocity_panel(ui: &mut Ui, s: &State, l: &Layout, g: &Geom, notes: &[Note], ch: Option<u16>, sel: &[usize], selected_notes: &[bool]) {
     let t = ui.t;
     // Splitter with a grip (§1): drag to share the height, double-click to hide / show the event panel (spec:
     // ui/event-panel-splitter.md). The grip stays on a collapsed band so that it can be found.
@@ -931,7 +948,7 @@ fn velocity_panel(ui: &mut Ui, s: &State, l: &Layout, g: &Geom, notes: &[Note], 
         let top = lane.y_of(p, lane.get(n)).round();
         // Bipolar lanes hang the stem from the centre line.
         let base = lane.center().map_or(p.bottom(), |c| lane.y_of(p, c).round());
-        let (stem, dot) = if sel.contains(&idx) {
+        let (stem, dot) = if selected_notes.get(idx).copied().unwrap_or(false) {
             (t.note_sel_top.mix(t.note_sel_bottom, 0.4), t.note_sel_rim)
         } else if n.muted() {
             (ui.t.s(0x80858a), ui.t.s(0x474a4d))
@@ -1061,6 +1078,17 @@ fn lane_menu(ui: &mut Ui, s: &State, l: &Layout, k: f32) {
 #[cfg(test)]
 mod overview_clip_tests{
     use super::*;
+    #[test]
+    fn long_repeat_note_skips_hidden_intervals_without_changing_alignment() {
+        for left in [0.0, 10.0, 31.5, 1000.25, 1_000_000.0] {
+            let first = first_visible_repeat(10, 12, left);
+            assert!(first >= 22);
+            assert_eq!((first - 10) % 12, 0);
+            let expected = (1u64..).map(|i| 10 + i * 12).find(|&tick| tick as f32 >= left).unwrap();
+            assert!(first <= expected && expected - first <= 24);
+        }
+        assert_eq!(first_visible_repeat(u32::MAX, 12, 0.0), u64::from(u32::MAX) + 12);
+    }
     #[test]
     fn piano_row_seams_stay_consistent_while_scrolling() {
         let mut app = crate::app::App::new(None);

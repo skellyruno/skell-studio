@@ -1044,7 +1044,7 @@ fn live_monitor(ui: &mut Ui, s: &State, r: Rect) {
             } else if i >= 8 {
                 t.meter_high
             } else {
-                os_ui::Color::rgb(0x98d752)
+                t.a(0x98d752)
             };
             ui.c.fill_rect(
                 Rect::new(

@@ -15,7 +15,7 @@ on:
       - "crates/os-app/src/motion.rs"
       - "crates/os-app/src/anim.rs"
   pull_request:
-    branches: [main, feature/skell-fl-fst-presets-lynx-audit-20261120, feature/skell-release-candidate-20261121]
+    branches: [main, feature/skell-fl-fst-presets-lynx-audit-20261120, feature/skell-release-candidate-20261121, dev/skell-waveform-performance-20261201]
     paths:
       - ".github/workflows/skell-fast-ui-preview.yml"
       - "Cargo.toml"
@@ -25,6 +25,7 @@ on:
       - "crates/os-app/src/**"
       - "crates/os-engine/**"
       - "crates/os-model/**"
+      - "crates/os-theme/**"
       - "crates/os-dsp/**"
       - "Cargo.lock"
   workflow_dispatch:
@@ -114,6 +115,11 @@ jobs:
             engine-smoke.png
           if-no-files-found: error
           retention-days: 14
+      - name: Validate shared Skell accent and theme contrast
+        shell: pwsh
+        run: |
+          cargo test --locked -p os-theme --lib
+          if ($LASTEXITCODE -ne 0) { throw "Shared Skell palette regression" }
       - name: Run playlist track-label fit regression
         shell: pwsh
         run: cargo test --locked -p os-app --bin skell-studio track_label_font_tests -- --nocapture

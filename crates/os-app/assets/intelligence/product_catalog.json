@@ -1,0 +1,202 @@
+{
+  "schema": "skell.intelligence.products.v1",
+  "availability": "development-inventory",
+  "products": [
+    {
+      "id": "skell:preset",
+      "name": "Skell Preset",
+      "repository": "https://github.com/skellyruno/skell-preset-vst",
+      "tags": [
+        "vocal chain",
+        "preset",
+        "vocal mixing",
+        "artist",
+        "compression",
+        "eq",
+        "reverb",
+        "delay",
+        "deess",
+        "width"
+      ],
+      "availability": "development-inventory"
+    },
+    {
+      "id": "skell:rack",
+      "name": "Skelliere Rack",
+      "repository": "https://github.com/skellyruno/skelliere-rack",
+      "tags": [
+        "modular rack",
+        "analog",
+        "compression",
+        "eq",
+        "saturation",
+        "dynamics",
+        "mixing"
+      ],
+      "availability": "development-inventory"
+    },
+    {
+      "id": "skell:studio",
+      "name": "Skell Studio",
+      "repository": "https://github.com/skellyruno/skell-studio",
+      "tags": [
+        "daw",
+        "recording",
+        "arrangement",
+        "mixer",
+        "hosting",
+        "production"
+      ],
+      "availability": "development-inventory"
+    },
+    {
+      "id": "skell:match",
+      "name": "Skell Sound Match",
+      "repository": "https://github.com/skellyruno/skell-sound-match",
+      "tags": [
+        "reference",
+        "sound match",
+        "vocal matching",
+        "preset matching"
+      ],
+      "availability": "development-inventory"
+    },
+    {
+      "id": "skell:tune",
+      "name": "SkellyTune Mini",
+      "repository": "https://github.com/skellyruno/skelltune-mini",
+      "tags": [
+        "pitch correction",
+        "autotune",
+        "tuning",
+        "formant"
+      ],
+      "availability": "development-inventory"
+    },
+    {
+      "id": "skell:key",
+      "name": "Skell Key",
+      "repository": "https://github.com/skellyruno/skell-key-vst",
+      "tags": [
+        "key",
+        "scale",
+        "pitch detection"
+      ],
+      "availability": "development-inventory"
+    },
+    {
+      "id": "skell:deess",
+      "name": "Skelly DeEsser",
+      "repository": "https://github.com/skellyruno/skell-deesser-vst",
+      "tags": [
+        "deess",
+        "sibilance",
+        "harsh consonants"
+      ],
+      "availability": "development-inventory"
+    },
+    {
+      "id": "skell:eq",
+      "name": "Skelly EQ",
+      "repository": "https://github.com/skellyruno/skell-eq-vst",
+      "tags": [
+        "eq",
+        "tone",
+        "frequency balance",
+        "brightness"
+      ],
+      "availability": "development-inventory"
+    },
+    {
+      "id": "skell:spacer",
+      "name": "Skell Spacer",
+      "repository": "https://github.com/skellyruno/skell-spacer-vst",
+      "tags": [
+        "masking",
+        "frequency ducking",
+        "vocal separation",
+        "instrumental",
+        "sidechain"
+      ],
+      "availability": "development-inventory"
+    },
+    {
+      "id": "skell:separator",
+      "name": "Skell Separator",
+      "repository": "https://github.com/skellyruno/skell-separator-vst",
+      "tags": [
+        "source separation",
+        "stems",
+        "isolate"
+      ],
+      "availability": "development-inventory"
+    },
+    {
+      "id": "skell:master",
+      "name": "Skelly Master",
+      "repository": "https://github.com/skellyruno/skell-master-vst",
+      "tags": [
+        "mastering",
+        "limiting",
+        "loudness",
+        "stereo width"
+      ],
+      "availability": "development-inventory"
+    },
+    {
+      "id": "skell:delay",
+      "name": "Skell Delay",
+      "repository": "https://github.com/skellyruno/skell-delay-vst",
+      "tags": [
+        "delay",
+        "echo",
+        "tempo"
+      ],
+      "availability": "development-inventory"
+    },
+    {
+      "id": "skell:flang",
+      "name": "Skell Flang",
+      "repository": "https://github.com/skellyruno/skell-flang-vst",
+      "tags": [
+        "flanger",
+        "chorus",
+        "modulation"
+      ],
+      "availability": "development-inventory"
+    },
+    {
+      "id": "skell:adlib",
+      "name": "Skell AdlibLab",
+      "repository": "https://github.com/skellyruno/skell-adliblab-vst",
+      "tags": [
+        "adlibs",
+        "doubler",
+        "vocal layers"
+      ],
+      "availability": "development-inventory"
+    },
+    {
+      "id": "skell:afar",
+      "name": "Skell Afar",
+      "repository": "https://github.com/skellyruno/skell-afar-vst",
+      "tags": [
+        "space",
+        "distance",
+        "spatial"
+      ],
+      "availability": "development-inventory"
+    },
+    {
+      "id": "skell:glitch",
+      "name": "Skell Glitch",
+      "repository": "https://github.com/skellyruno/skell-gate-vst",
+      "tags": [
+        "glitch",
+        "rhythm",
+        "gate"
+      ],
+      "availability": "development-inventory"
+    }
+  ]
+}

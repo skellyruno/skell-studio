@@ -31,7 +31,7 @@ fn entries(s:&State,effect:bool)->Vec<&Entry>{
     let mut rows:Vec<_>=list.iter().filter(|e| {
         if v.filter == 3 && !e.favorite { return false; }
         if words.is_empty() { return true; }
-        let text = format!("{} {} {} {}",e.label,e.vendor,e.category,crate::plugin_db::format_label(e.format)).to_lowercase();
+        let text = format!("{} {} {} {} {}",e.label,e.name,e.vendor,e.category,crate::plugin_db::format_label(e.format)).to_lowercase();
         words.iter().all(|word| text.contains(word))
     }).collect();
     rows.sort_by_cached_key(|e| (match v.sort {1=>e.vendor.to_lowercase(),2=>e.category.to_lowercase(),_=>String::new()},e.label.to_lowercase()));
@@ -531,7 +531,11 @@ mod tests{
         open(&mut a,Target::All);
         for entry in a.state.plugdb.lists.gens.iter().chain(&a.state.plugdb.lists.fx) {
             // Tape and Hall were added without bundled artwork and use the category icon.
-            if !matches!(entry.name.as_str(), "ML Tape" | "ML Hall") {
+            // New Skelly entries use a neutral category symbol until their
+            // real rebranded editor screenshot has been captured.
+            if entry.label.starts_with("Skelly ") {
+                assert!(!a.state.plugin_picker.images.contains_key(&entry.uid), "stale branded preview for {}", entry.name);
+            } else if !matches!(entry.name.as_str(), "ML Tape" | "ML Hall") {
                 assert!(a.state.plugin_picker.images.contains_key(&entry.uid), "missing preview for {}", entry.name);
             }
         }

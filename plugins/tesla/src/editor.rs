@@ -4666,7 +4666,9 @@ mod tests {
             pm.save_png(std::path::Path::new(&dir).join(format!("{name}.png"))).unwrap();
         };
         let mut l = logic();
-        save(&mut l, "tesla_empty", 1.0);
+        for (scale, name) in [(1.0, "tesla_empty"), (1.25, "tesla_empty_125pct"), (1.5, "tesla_empty_150pct"), (2.0, "tesla_empty_x2")] {
+            save(&mut l, name, scale);
+        }
         // TESLA_WAV=<file>: that file as loaded, at 2x (to set beside a capture of Edison with the same file).
         if let Some(wav) = std::env::var_os("TESLA_WAV") {
             let mut r = logic();

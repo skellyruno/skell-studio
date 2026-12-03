@@ -135,11 +135,12 @@ pub fn fader_y(norm: f32) -> f32 {
 pub fn paint(c: &mut Canvas, t: &Palette, m: &dyn Model, st: &ViewState, look: &Look, hint: &str) -> Vec<Hit> {
     let mut ui = Ui { c, t, m, st, hits: Vec::new() };
     ui.c.begin_frame(None);
-    ui.c.clear(plug::BG);
+    let face = lemon::hardware_identity("REVERB");
+    lemon::hardware_background(ui.c, Rect::new(0.0, 0.0, W as f32, H as f32), face);
     picture(&mut ui, look, hint);
     headings(&mut ui);
     for (x0, x1, _) in COLUMNS {
-        lemon::plug_panel(ui.c, Rect::span(x0, x1, CARD_TOP, CARD_BOT));
+        lemon::hardware_panel(ui.c, Rect::span(x0, x1, CARD_TOP, CARD_BOT), face);
     }
     let (l, r) = (|i: usize| mid(i) - PAIR, |i: usize| mid(i) + PAIR);
     // INPUT
@@ -184,7 +185,7 @@ fn knob(ui: &mut Ui, id: &str, cx: f32, cy: f32, caption: &str) {
     let target = Target::Knob(id.into());
     let hr = Rect::new(cx - 22.0, cy - 22.0, 44.0, 44.0);
     let st = ui.state(hr, &target);
-    lemon::dial(ui.c, cx, cy, 19.0, 2.8, ui.m.norm(id), id == "sep", brand::MAIN, st);
+    lemon::hardware_dial(ui.c, cx, cy, 19.0, 2.8, ui.m.norm(id), id == "sep", lemon::hardware_identity("REVERB").accent, st, lemon::hardware_identity("REVERB"));
     inst::caption(ui.c, ui.t, cx, cy + CAPTION_DY, caption, false);
     ui.hit(hr, target);
 }
@@ -218,7 +219,7 @@ fn fader(ui: &mut Ui, id: &str, cx: f32, caption: &str) {
     if FADER_BOT - y > 1.0 {
         ui.c.fill_rrect(Rect::span(cx - 1.0, cx + 1.0, y, FADER_BOT), 1.0, brand::MAIN.with_alpha(170));
     }
-    keq::handle(ui.c, cx, y.round(), brand::MAIN, st);
+    lemon::hardware_fader_cap(ui.c, cx, y.round(), brand::MAIN, st);
     inst::caption(ui.c, ui.t, cx, FADER_BOT + 14.0, caption, false);
     ui.hit(hr, target);
 }
@@ -264,6 +265,6 @@ pub fn hint(t: &Target, m: &dyn Model, names: &dyn Fn(&str) -> String) -> String
             format!("{}\t{on}", names(id))
         }
         Target::Room => "Room".into(),
-        Target::Logo => "ML Reverb".into(),
+        Target::Logo => "Skelly Reverb".into(),
     }
 }

@@ -179,8 +179,8 @@ impl LemonSlicer {
 }
 
 impl Plugin for LemonSlicer {
-    const NAME: &'static str = "Lemon Slicer";
-    const VENDOR: &'static str = "AQUILA";
+    const NAME: &'static str = "Skelly Slicer";
+    const VENDOR: &'static str = "Skelly Audio";
     const URL: &'static str = "";
     const EMAIL: &'static str = "";
     const VERSION: &'static str = env!("CARGO_PKG_VERSION");
@@ -277,7 +277,7 @@ impl Plugin for LemonSlicer {
 
 impl ClapPlugin for LemonSlicer {
     const CLAP_ID: &'static str = "org.openstudio.lemon-slicer";
-    const CLAP_DESCRIPTION: Option<&'static str> = Some("AQUILA's loop slicer");
+    const CLAP_DESCRIPTION: Option<&'static str> = Some("Skelly Audio's loop slicer");
     const CLAP_MANUAL_URL: Option<&'static str> = None;
     const CLAP_SUPPORT_URL: Option<&'static str> = None;
     const CLAP_FEATURES: &'static [ClapFeature] = &[ClapFeature::Instrument, ClapFeature::Sampler, ClapFeature::Stereo];

@@ -464,7 +464,7 @@ fn knob_value(st: &State, c: Ctl, target: usize) -> (f32, bool) {
 }
 
 fn card(c: &mut Canvas, r: Rect, title: &str) {
-    lemon::plug_panel(c, r);
+    lemon::hardware_panel(c, r, lemon::hardware_identity("DROP"));
     c.text(SMALL, r.x + 10.0, r.y + 3.0, plug::DIM, title);
     c.fill_rect(Rect::new(r.x + 6.0, r.y + BAND, r.w - 12.0, 1.0), plug::PANEL_LINE);
 }
@@ -474,13 +474,13 @@ pub fn paint_panel(c: &mut Canvas, st: &State, ui: &Ui) {
     card(c, INPUT_CARD, "INPUT");
     card(c, LOOK_CARD, "APPEARANCE");
     card(c, COLOR_CARD, "COLORS");
-    lemon::plug_panel(c, MODE_CARD);
+    lemon::hardware_panel(c, MODE_CARD, lemon::hardware_identity("DROP"));
     for (ctl, r) in layout(st) {
         let look = Look::new(ui.hover == Some(ctl), ui.pressed == Some(ctl), false);
         match kind(ctl) {
             Kind::Knob { .. } => {
                 let (v, bipolar) = knob_value(st, ctl, ui.target);
-                lemon::dial(c, r.cx(), r.cy(), r.w / 2.0, 3.5, v, bipolar, brand::MAIN, look);
+                lemon::hardware_dial(c, r.cx(), r.cy(), r.w / 2.0, 3.5, v, bipolar, lemon::hardware_identity("DROP").accent, look, lemon::hardware_identity("DROP"));
                 let cap = caption(ctl);
                 if matches!(ctl, Ctl::Hue) {
                     c.text_center(LABEL, Rect::new(r.x - 10.0, r.bottom() + 2.0, r.w + 20.0, 12.0), plug::DIM, cap);

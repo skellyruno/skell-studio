@@ -5,6 +5,8 @@ on:
     paths:
       - ".github/workflows/skell-fast-ui-preview.yml"
       - "Cargo.toml"
+      - "Cargo.lock"
+      - "plugins/lemon-reverb/**"
       - "scripts/ci_capture_skell_ui.ps1"
       - "crates/os-app/src/starter_pack.rs"
       - "crates/os-app/src/main.rs"
@@ -13,7 +15,7 @@ on:
       - "crates/os-app/src/motion.rs"
       - "crates/os-app/src/anim.rs"
   pull_request:
-    branches: [main]
+    branches: [main, feature/skell-fl-fst-presets-lynx-audit-20261120, feature/skell-release-candidate-20261121, dev/skell-waveform-performance-20261201]
     paths:
       - ".github/workflows/skell-fast-ui-preview.yml"
       - "Cargo.toml"
@@ -21,12 +23,19 @@ on:
       - "scripts/skell-quickview.ps1"
       - "Skell-QuickView.cmd"
       - "crates/os-app/src/**"
+      - "crates/os-engine/**"
+      - "crates/os-model/**"
+      - "crates/os-theme/**"
+      - "crates/os-dsp/**"
+      - "Cargo.lock"
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
   group: ${{ github.event_name == 'workflow_dispatch' && format('skell-fast-preview-manual-{0}', github.run_id) || format('skell-fast-preview-{0}', github.ref) }}
-  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
+  # Preserve the active interactive test build so repeated UI edits do not
+  # indefinitely prevent a downloadable optimized executable.
+  cancel-in-progress: false
 jobs:
   windows-preview:
     runs-on: windows-latest
@@ -39,6 +48,8 @@ jobs:
       CARGO_INCREMENTAL: "0"
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -61,12 +72,9 @@ jobs:
           ./scripts/skell-quickview.ps1 -Mode Render -View all -Size 1440x900 -Plan
           ./scripts/skell-quickview.ps1 -Mode BuildRender -View mixer -Size 1280x720 -Jobs 2 -Plan
           if (Test-Path .skell-quickview) { throw "Dry-run must not touch local settings or captures" }
-      - name: Compile fast UI preview executable (not release)
+      - name: Compile optimized Windows interactive test executable
         shell: pwsh
         run: cargo build --locked --profile skell-preview -p os-app --bin skell-studio
-      - name: Run playlist track-label fit regression
-        shell: pwsh
-        run: cargo test --locked -p os-app --bin skell-studio track_label_font_tests -- --nocapture
       - name: Check Windows executable header
         shell: pwsh
         run: |
@@ -77,9 +85,125 @@ jobs:
             throw "Skell Studio Windows executable header/size invalid"
           }
           (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower() | Set-Content "target/skell-preview/skell-studio.exe.sha256"
+      - name: Smoke-test the integrated experimental executable
+        shell: pwsh
+        env:
+          SKELL_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          $actual = (git rev-parse HEAD).Trim()
+          if ($actual -ne $env:SKELL_SOURCE_SHA) { throw "Wrong executable source revision" }
+          $exe = (Resolve-Path "target/skell-preview/skell-studio.exe").Path
+          $proc = Start-Process -FilePath $exe -ArgumentList @("--screenshot","engine-smoke.png","--design","Skell","--view","playlist","--size","1280x720","--no-rack") -PassThru -NoNewWindow
+          try {
+            if (-not $proc.WaitForExit(60000)) {
+              Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+              throw "Experimental renderer timed out"
+            }
+            if ($proc.ExitCode -ne 0) { throw "Experimental renderer failed" }
+          } finally { $proc.Dispose() }
+          if (-not (Test-Path engine-smoke.png) -or (Get-Item engine-smoke.png).Length -lt 16000) { throw "Missing or tiny renderer smoke image" }
+          "Commit: $actual" | Set-Content target/skell-preview/EXPERIMENTAL_BUILD.txt
+          "Optimized experimental executable: compiled and renderer smoke-tested; full regression gates and physical audio testing are separate." | Add-Content target/skell-preview/EXPERIMENTAL_BUILD.txt
+      - name: Upload newest experimental executable before extended validation
+        uses: actions/upload-artifact@v4
+        with:
+          name: SkellStudio-Windows-Experimental-Engine
+          path: |
+            target/skell-preview/skell-studio.exe
+            target/skell-preview/skell-studio.exe.sha256
+            target/skell-preview/EXPERIMENTAL_BUILD.txt
+            engine-smoke.png
+          if-no-files-found: error
+          retention-days: 14
+      - name: Validate shared Skell accent and theme contrast
+        shell: pwsh
+        run: |
+          cargo test --locked -p os-theme --lib
+          if ($LASTEXITCODE -ne 0) { throw "Shared Skell palette regression" }
+      - name: Run playlist track-label fit regression
+        shell: pwsh
+        run: cargo test --locked -p os-app --bin skell-studio track_label_font_tests -- --nocapture
+      - name: Validate animation timing, damping and suspended-window recovery
+        shell: pwsh
+        run: |
+          cargo test --locked -p os-app --bin skell-studio anim::tests -- --nocapture
+          if ($LASTEXITCODE -ne 0) { throw "Animation timing regression" }
+          cargo test --locked -p os-app --bin skell-studio motion::tests -- --nocapture
+          if ($LASTEXITCODE -ne 0) { throw "Animation interaction regression" }
+      - name: Validate splash layout and capture real splash at four DPI scales
+        shell: pwsh
+        env:
+          LEMON_SPLASH_PREVIEW: captures
+        run: |
+          cargo test --locked -p os-app --bin skell-studio splash::tests::splash_preserves_clear_background_and_shows_loading_progress -- --nocapture
+          if ($LASTEXITCODE -ne 0) { throw "Splash layout regression" }
+          cargo test --locked -p os-app --bin skell-studio splash::tests::the_gauge_follows_startup_then_goes
+          if ($LASTEXITCODE -ne 0) { throw "Splash timing regression" }
+          cargo test --locked -p os-app --bin skell-studio plugin_menu::tests
+          if ($LASTEXITCODE -ne 0) { throw "Plugin menu regression" }
+          cargo test --locked -p os-app --bin skell-studio plugin_palette::tests
+          if ($LASTEXITCODE -ne 0) { throw "Plugin palette regression" }
+          cargo test --locked -p os-app --bin skell-studio plugin_db::tests
+          if ($LASTEXITCODE -ne 0) { throw "Plugin database regression" }
+          cargo test --locked -p os-app --bin skell-studio settings_file::tests
+          if ($LASTEXITCODE -ne 0) { throw "Settings lookup regression" }
+          cargo test --locked -p os-app --bin skell-studio recent::tests
+          if ($LASTEXITCODE -ne 0) { throw "Recent projects regression" }
+          cargo test --locked -p os-app --bin skell-studio views::menus::tests
+          if ($LASTEXITCODE -ne 0) { throw "Main menu regression" }
+          cargo test --locked -p os-app --bin skell-studio single_folder_search_does_not_visit_descendants
+          if ($LASTEXITCODE -ne 0) { throw "Single folder browser regression" }
+          cargo test --locked -p os-app --bin skell-studio viewport_perf_tests
+          if ($LASTEXITCODE -ne 0) { throw "Mixer viewport regression" }
+          cargo test --locked -p os-app --bin skell-studio overview_clip_tests
+          if ($LASTEXITCODE -ne 0) { throw "Piano viewport regression" }
+      - name: Validate asynchronous waveform loading and exact thumbnail peaks
+        shell: pwsh
+        run: |
+          foreach ($test in @("deferred_waveforms_deduplicate_and_ignore_previous_project","rack_peak_blocks_match_full_scan","playlist_colorful_waveforms","browser_preview_options_and_playlist_menu","selection_fixes_sampler_reverse_updates_live_playlist_waveform","boosted_clip_waveform_stays_below_title")) {
+            cargo test --locked -p os-app --bin skell-studio $test -- --nocapture
+            if ($LASTEXITCODE -ne 0) { throw "Waveform regression: $test" }
+          }
+      - name: Verify retired Plasma is absent and legacy project state survives
+        shell: pwsh
+        run: |
+          $metadata = cargo metadata --locked --format-version 1 | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0) { throw "Cargo metadata failed" }
+          if ($metadata.packages.name -contains "ml-plasma") { throw "Retired Plasma remains in the dependency graph" }
+          cargo test --locked -p os-app --bin skell-studio retired_plasma -- --nocapture
+          if ($LASTEXITCODE -ne 0) { throw "Retired Plasma regression" }
+      - name: Validate recording capture, routing and large-session track selection
+        shell: pwsh
+        run: |
+          foreach ($test in @("capture::tests", "mixer_recording::tests")) {
+            cargo test --locked -p os-app --bin skell-studio $test -- --test-threads=1
+            if ($LASTEXITCODE -ne 0) { throw "Recording regression: $test" }
+          }
+      - name: Validate hosted plug-in UI lock deadlines
+        shell: pwsh
+        run: |
+          cargo test --locked -p os-app --bin skell-studio plugin_ui_lock_respects_budget_when_idle_meter_is_stale -- --nocapture
+          if ($LASTEXITCODE -ne 0) { throw "Hosted plug-in lock deadline regression" }
+      - name: Verify prepared note rules and isolated Debug capture visibility
+        shell: pwsh
+        run: |
+          foreach ($test in @("render_note_rules_are_prepared_and_rebuilt_with_the_graph", "harmony_audition_all_chord_notes_gaps_stop_and_rebuild", "mpe_reuses_message_buffer_through_dense_notes_and_seeks", "direct_aux_mix_matches_copy_delay_mix_and_preserves_history")) {
+            cargo test --locked -p os-engine --lib $test -- --nocapture
+            if ($LASTEXITCODE -ne 0) { throw "Engine note regression: $test" }
+          }
+          cargo test --locked -p os-app --bin skell-studio explicit_debug_capture_does_not_change_saved_visibility -- --nocapture
+          if ($LASTEXITCODE -ne 0) { throw "Debug capture visibility regression" }
       - name: Capture real Skell renderer screenshots at 3 window sizes
         shell: pwsh
         run: ./scripts/ci_capture_skell_ui.ps1
+      - name: Stamp native capture source revision
+        shell: pwsh
+        env:
+          SKELL_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          $actual = (git rev-parse HEAD).Trim()
+          if ($actual -ne $env:SKELL_SOURCE_SHA) { throw "Wrong UI capture source revision" }
+          "Commit: $actual" | Add-Content captures/CAPTURE_MANIFEST.txt
       - name: Upload executable and native UI screenshots
         uses: actions/upload-artifact@v4
         with:

@@ -360,7 +360,7 @@ impl Logic {
                 m.sep(Cmd::None);
                 m.add(MenuItem::item("Create automation clip").enabled(self.hosted), Cmd::Automate(id.clone()));
                 m.sep(Cmd::None);
-                m.add(MenuItem::item("About ML Delay..."), Cmd::About);
+                m.add(MenuItem::item("About Skelly Delay..."), Cmd::About);
                 m
             }
             MenuReq::About => {
@@ -1054,7 +1054,7 @@ mod tests {
         assert!(matches!(l.pick(&MenuReq::Param("dry".into()), Cmd::About, 1.0, 2.0).last(), Some(Act::Menu(MenuReq::About, _, _))));
         let (x, y) = centre(&l, &Target::Logo);
         assert!(matches!(l.down(x, y, Btn::Left, Mods::default(), false).last(), Some(Act::Menu(MenuReq::About, _, _))));
-        assert_eq!(l.hint, "ML Delay");
+        assert_eq!(l.hint, "Skelly Delay");
         assert!(l.wheel(x, y, 1.0, Mods::default()).is_empty());
     }
 

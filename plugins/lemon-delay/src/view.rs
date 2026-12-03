@@ -165,9 +165,10 @@ pub fn values(m: &dyn Model) -> [i32; PARAMS] {
 pub fn paint(c: &mut Canvas, t: &Palette, m: &dyn Model, st: &ViewState, hint: &str) -> Vec<Hit> {
     let mut ui = Ui { c, t, m, st, hits: Vec::new() };
     ui.c.begin_frame(None);
-    ui.c.clear(plug::BG);
+    let face = lemon::hardware_identity("DELAY");
+    lemon::hardware_background(ui.c, Rect::new(0.0, 0.0, W as f32, H as f32), face);
     for (x0, x1, y0, y1, s) in CARDS {
-        lemon::plug_panel(ui.c, Rect::span(x0, x1, y0, y1));
+        lemon::hardware_panel(ui.c, Rect::span(x0, x1, y0, y1), face);
         heading(&mut ui, x0, x1, y0 - 12.0, s);
     }
     let v = values(m);
@@ -253,7 +254,7 @@ fn knob(ui: &mut Ui, id: &str, cx: f32, cy: f32, r: f32, cap: &str, bipolar: boo
     let target = Target::Knob(id.into());
     let hr = Rect::new(cx - r - 3.0, cy - r - 3.0, 2.0 * r + 6.0, 2.0 * r + 6.0);
     let st = ui.state(hr, &target, disabled);
-    lemon::dial(ui.c, cx, cy, r, if r > SMALL { 3.2 } else { 2.8 }, ui.m.norm(id), bipolar, brand::MAIN, st);
+    lemon::hardware_dial(ui.c, cx, cy, r, if r > SMALL { 3.2 } else { 2.8 }, ui.m.norm(id), bipolar, lemon::hardware_identity("DELAY").accent, st, lemon::hardware_identity("DELAY"));
     caption(ui, cx, cy + r + 7.0, cap, disabled, boxed);
     ui.hit(hr, target);
 }
@@ -298,7 +299,7 @@ fn fader(ui: &mut Ui, id: &str, cap: &str) {
     if FADER_BOT - y > 1.0 {
         ui.c.fill_rrect(Rect::span(cx - 1.0, cx + 1.0, y, FADER_BOT), 1.0, brand::MAIN.with_alpha(170));
     }
-    keq::handle(ui.c, cx, y.round(), brand::MAIN, st);
+    lemon::hardware_fader_cap(ui.c, cx, y.round(), brand::MAIN, st);
     caption(ui, cx, FADER_BOT + 14.0, cap, false, false);
     ui.hit(hr, target);
 }
@@ -324,16 +325,16 @@ fn slider(ui: &mut Ui, id: &str, cap: &str, disabled: bool) {
     ui.hit(hr, target);
 }
 
-/// The wordmark on the foot's line (as Lemon Limiter's and Lemon Sampler's): the lemon mark and "ML" in lemon
+/// The wordmark on the foot's line (as Lemon Limiter's and Lemon Sampler's): the lemon mark and "SKELLY" in lemon
 /// beside a large grey "DELAY", right edge on the cards'; returns its left edge.
 fn logo(ui: &mut Ui) -> f32 {
     let wb = lemon::spaced_width(ui.c, MARK_BIG, "DELAY", 2.0);
-    let ws = lemon::spaced_width(ui.c, MARK_SMALL, "ML", 2.5);
+    let ws = lemon::spaced_width(ui.c, MARK_SMALL, "SKELLY", 2.5);
     let (lh_b, lh_s) = (ui.c.line_height(MARK_BIG), ui.c.line_height(MARK_SMALL));
     let bx = (RIGHT - wb).round();
     lemon::spaced(ui.c, MARK_BIG, bx, (FOOT - lh_b / 2.0).round(), plug::WORDMARK, "DELAY", 2.0);
     let sx = (bx - 8.0 - ws).round();
-    lemon::spaced(ui.c, MARK_SMALL, sx, (FOOT - lh_s / 2.0).round() + 1.0, brand::MAIN, "ML", 2.5);
+    lemon::spaced(ui.c, MARK_SMALL, sx, (FOOT - lh_s / 2.0).round() + 1.0, brand::MAIN, "SKELLY", 2.5);
     let left = sx - 14.0;
     lemon::lemon_mark(ui.c, left + 5.0, FOOT, 4.0, brand::MAIN);
     ui.hit(Rect::span(left - 2.0, RIGHT, FOOT - 12.0, FOOT + 12.0), Target::Logo);
@@ -372,7 +373,7 @@ pub fn name(id: &str, m: &dyn Model) -> String {
 /// The hint line for a target.
 pub fn hint(t: &Target, m: &dyn Model) -> String {
     match t {
-        Target::Logo => "ML Delay".into(),
+        Target::Logo => "Skelly Delay".into(),
         t => format!("{}: {}", name(t.id(), m), m.text(t.id())),
     }
 }

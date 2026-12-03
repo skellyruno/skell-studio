@@ -320,7 +320,22 @@ pub struct Cache {
 
 impl Cache {
     pub fn load() -> Option<Cache> {
-        read_json(CACHE_FILE)
+        let mut cache: Cache = read_json(CACHE_FILE)?;
+        cache.prune_retired_plasma();
+        Some(cache)
+    }
+
+    /// Remove only the retired instrument from legacy cache records; keep
+    /// unrelated descriptors in multi-plugin bundles and preserve user files.
+    pub(crate) fn prune_retired_plasma(&mut self) {
+        self.files.retain_mut(|f| {
+            let path = Path::new(&f.path);
+            if retired_plasma_file(path) { return false; }
+            let Some(format) = Format::parse(&f.format) else { return true; };
+            let before = f.plugins.len();
+            f.plugins.retain(|r| !crate::plugins::retired_plasma(&r.descriptor(format, path)));
+            before == f.plugins.len() || !f.plugins.is_empty()
+        });
     }
 
     pub fn save(&self) {
@@ -484,10 +499,19 @@ fn walk(dir: &Path, depth: u32, formats: Formats, walked: &mut HashSet<(PathBuf,
 
 /// A file named like a built-in Lemon plugin, or like one by an earlier name (same plugin id): the built-in copy
 /// is used (a second copy in the process would share the built-in one's editor window class).
+fn retired_plasma_file(p: &Path) -> bool {
+    p.file_stem().is_some_and(|s| ["ML Plasma", "Skelly Plasma"].iter().any(|name| s.to_string_lossy().eq_ignore_ascii_case(name)))
+}
+
 fn builtin_file(p: &Path) -> bool {
-    let builtin = ["ML Plasma", "ML Wave", "ML Chop", crate::plugins::LEMON_SAMPLER, crate::plugins::LEMON_EQ, crate::plugins::PULP_FILTER, crate::plugins::PRESS, crate::osc3::LEMON_TRIO, crate::citrus::CITRUS, crate::smith::SMITH, crate::slicer::LEMON_SLICER, crate::drums::LEMON_DRUMS];
+    if retired_plasma_file(p) { return true; }
+    let builtin = ["ML Wave", "ML Chop", crate::plugins::LEMON_SAMPLER, crate::plugins::LEMON_EQ, crate::plugins::PULP_FILTER, crate::plugins::PRESS, crate::osc3::LEMON_TRIO, crate::citrus::CITRUS, crate::smith::SMITH, crate::slicer::LEMON_SLICER, crate::drums::LEMON_DRUMS];
     let old = crate::plugins::OLD_NAMES.map(|(old, _)| old);
-    p.file_stem().is_some_and(|s| builtin.iter().chain(&crate::plugins::LINKED_EFFECTS).chain(&old).any(|b| s.eq_ignore_ascii_case(b)))
+    p.file_stem().is_some_and(|s| {
+        let s = s.to_string_lossy();
+        builtin.iter().chain(&crate::plugins::LINKED_EFFECTS).chain(&old)
+            .any(|b| s.eq_ignore_ascii_case(b) || s.eq_ignore_ascii_case(crate::plugins::display_name(b)))
+    })
 }
 
 /// A file's size and modification time (§4): a bundle's module inside it (VST 3; CLAP and VST 2 on macOS), else the file
@@ -685,9 +709,15 @@ pub fn combined_into(list: &[Available], prefs: &Prefs, missing: &HashSet<String
     let live: Vec<bool> = uid.iter().map(|u| !prefs.is_hidden(u) && !missing.contains(u)).collect();
     let base: Vec<String> = list.iter().map(|a| base_name(&a.desc.name)).collect();
     let ranks: Vec<usize> = list.iter().map(|a| rank(&a.desc, prefs.prefer)).collect();
+    // Compare only the live copies of the same normalized plugin name.
+    // Keep the original rank, vendor matching and stable index tie-breaker.
+    let mut groups: HashMap<&str, Vec<usize>> = HashMap::new();
     for i in (0..list.len()).filter(|&i| live[i]) {
-        let better = (0..list.len())
-            .filter(|&j| j != i && live[j] && base[j] == base[i] && list[j].desc.format != list[i].desc.format)
+        groups.entry(base[i].as_str()).or_default().push(i);
+    }
+    for i in (0..list.len()).filter(|&i| live[i]) {
+        let better = groups[base[i].as_str()].iter().copied()
+            .filter(|&j| j != i && list[j].desc.format != list[i].desc.format)
             .filter(|&j| ranks[j] < ranks[i] && vendors_match(&list[j].desc.vendor, &list[i].desc.vendor))
             .min_by_key(|&j| (ranks[j], j));
         out[i] = better;
@@ -738,7 +768,7 @@ pub fn category(d: &Descriptor) -> &'static str {
 }
 
 /// The built-in plugins' vendor in the menus.
-pub const BUILTIN_VENDOR: &str = "AQUILA";
+pub const BUILTIN_VENDOR: &str = "Skelly Audio";
 pub const NO_VENDOR: &str = "(unknown vendor)";
 
 /// A plugin as the menus list it.
@@ -772,15 +802,26 @@ pub fn lists(available: &[Available], effects: &[Available], prefs: &Prefs, miss
 
 fn entries(list: &[Available], prefs: &Prefs, missing: &HashSet<String>) -> Vec<Entry> {
     let into = combined_into(list, prefs, missing);
-    let shown: Vec<usize> = (0..list.len()).filter(|&i| into[i].is_none()).filter(|&i| { let u = list[i].desc.uid(); !prefs.is_hidden(&u) && !missing.contains(&u) && (list[i].desc.name!="ML Tape" || crate::workspace_visibility::shown("visible_plugin-tape")) && (list[i].desc.name!="ML Hall" || crate::workspace_visibility::shown("visible_plugin-hall")) && (list[i].desc.name != ml_plasma::NAME || crate::workspace_visibility::shown(ml_plasma::VISIBILITY)) }).collect();
+    let shown: Vec<usize> = (0..list.len()).filter(|&i| into[i].is_none()).filter(|&i| { let u = list[i].desc.uid(); !prefs.is_hidden(&u) && !missing.contains(&u) && (list[i].desc.name!="ML Tape" || crate::workspace_visibility::shown("visible_plugin-tape")) && (list[i].desc.name!="ML Hall" || crate::workspace_visibility::shown("visible_plugin-hall")) }).collect();
+    // Only a different visible format of the same normalized name needs a
+    // suffix. Record mixed groups once instead of normalizing every pair.
+    let names: Vec<String> = shown.iter().map(|&i| base_name(&list[i].desc.name)).collect();
+    let mut formats: HashMap<&str, Option<Format>> = HashMap::with_capacity(shown.len());
+    for (&i, name) in shown.iter().zip(&names) {
+        let format = list[i].desc.format;
+        formats.entry(name.as_str()).and_modify(|f| {
+            if *f != Some(format) { *f = None; }
+        }).or_insert(Some(format));
+    }
     let mut v: Vec<Entry> = shown
         .iter()
-        .map(|&i| {
+        .zip(&names)
+        .map(|(&i, name)| {
             let d = &list[i].desc;
-            let twin = shown.iter().any(|&k| k != i && list[k].desc.format != d.format && base_name(&list[k].desc.name) == base_name(&d.name));
-            let label = if twin { format!("{} ({})", strip_marker(&d.name), format_label(d.format)) } else { d.name.clone() };
-            let builtin = crate::project_plugins::is_builtin(d);
-            let vendor = if builtin {
+            let twin = formats[name.as_str()].is_none();
+            let public = crate::plugins::descriptor_display_name(d);
+            let label = if twin { format!("{} ({})", strip_marker(public), format_label(d.format)) } else { public.to_owned() };
+            let vendor = if crate::plugins::is_stock_brand(d) {
                 BUILTIN_VENDOR.to_string()
             } else if d.vendor.trim().is_empty() {
                 NO_VENDOR.to_string()
@@ -868,10 +909,10 @@ pub fn table(available: &[Available], effects: &[Available], cache: &Cache, pref
             let path = d.path.to_string_lossy().into_owned();
             let note = into[i].map(|j| format!("Listed as {} ({})", list[j].desc.name, format_label(list[j].desc.format))).unwrap_or_default();
             rows.push(TableRow {
-                name: d.name.clone(),
+                name: crate::plugins::descriptor_display_name(d).to_owned(),
                 format: format_label(d.format),
                 kind: kind_label(kind),
-                vendor: if builtin { BUILTIN_VENDOR.into() } else { d.vendor.clone() },
+                vendor: if crate::plugins::is_stock_brand(d) { BUILTIN_VENDOR.into() } else { d.vendor.clone() },
                 status: if builtin { "built in".into() } else { "ok".into() },
                 file: if builtin { "(built in)".into() } else { file_name(&path) },
                 path: if builtin { String::new() } else { path },
@@ -968,6 +1009,7 @@ pub struct Db {
     pub prefs: Prefs,
     pub cache: Cache,
     pub lists: Lists,
+    pub(crate) palette_cache: std::cell::RefCell<crate::plugin_palette::RowsCache>,
     pub blacklisted:Lists,
     /// Every table row (`table`); `rows` = these sorted and filtered.
     pub all_rows: Vec<TableRow>,
@@ -988,6 +1030,7 @@ impl Default for Db {
             prefs: Prefs::default(),
             cache: Cache::default(),
             lists: Lists::default(),
+            palette_cache: Default::default(),
             blacklisted:Lists::default(),
             all_rows: Vec::new(),
             rows: Vec::new(),
@@ -1003,6 +1046,7 @@ impl Default for Db {
 impl Db {
     /// Rebuilds the lists and the table from the plugins the host knows.
     pub fn rebuild(&mut self, plugins: &crate::plugins::Plugins) {
+        self.palette_cache.get_mut().clear();
         self.lists = lists(&plugins.available, &plugins.effects, &self.prefs, &plugins.missing);
         let mut visible=self.prefs.clone();visible.hidden.clear();visible.combine=false;
         self.blacklisted=lists(&plugins.available,&plugins.effects,&visible,&plugins.missing);
@@ -1107,10 +1151,31 @@ mod tests {
         assert!(!vendors_match("Xfer Records", "Vital Audio"));
     }
 
+    #[test]
+    fn builtin_vendor_branding_preserves_plugin_identity() {
+        let mut built_in = fx(Format::Vst3, "legacy.uid", "Legacy Builtin", "Original Vendor");
+        built_in.desc.path = std::env::current_exe().expect("test binary path");
+        let stable_uid = built_in.desc.uid();
+        let stable_vendor = built_in.desc.vendor.clone();
+        let menu = entries(&[built_in.clone()], &Prefs::default(), &HashSet::new());
+        assert!(menu[0].builtin);
+        assert_eq!(menu[0].vendor, "Skelly Audio");
+        assert_eq!(menu[0].uid, stable_uid);
+        assert_eq!(built_in.desc.uid(), stable_uid);
+        assert_eq!(built_in.desc.vendor, stable_vendor);
+
+        let external = fx(Format::Vst3, "external.uid", "Outside", "Third Party Audio");
+        let menu = entries(&[external], &Prefs::default(), &HashSet::new());
+        assert!(!menu[0].builtin);
+        assert_eq!(menu[0].vendor, "Third Party Audio");
+    }
     /// Installed bundles of the built-in Lemon plugins are not scanned: the built-in copy is used.
     #[test]
     fn installed_copies_of_built_in_plugins_are_skipped() {
-        for name in ["Lemon Chop.clap", "Lemon Chop.vst3", "Lemon Sampler.clap", "Lemon Parametric EQ.vst3", "Lemon Limiter.clap", "Lemon Chorus.vst3", "lemon stereo shaper.clap"] {
+        for name in ["Skelly Beat.vst3", "Skelly Compressor.vst3", "Skelly Tune.vst3"] {
+            assert!(!builtin_file(Path::new(name)), "standalone effect must remain scannable: {name}");
+        }
+        for name in ["Lemon Chop.clap", "Lemon Chop.vst3", "Lemon Sampler.clap", "Lemon Parametric EQ.vst3", "Lemon Limiter.clap", "Lemon Chorus.vst3", "lemon stereo shaper.clap", "Skelly Chop.clap", "Skelly Sampler.vst3", "Skelly EQ.vst3", "Skelly Chorus.vst3"] {
             assert!(builtin_file(Path::new(&format!("/Library/Audio/Plug-Ins/{name}"))), "{name}");
         }
         assert!(!builtin_file(Path::new("/Library/Audio/Plug-Ins/Surge XT.clap")));
@@ -1134,25 +1199,31 @@ mod tests {
     }
 
     #[test]
-    fn ml_plasma_stock_visibility_and_upgrade_without_scan() {
+    fn retired_plasma_stays_out_of_stock_and_stale_scan_cache() {
         let mut plugins = crate::plugins::Plugins::builtins();
-        crate::settings_file::set_flag(ml_plasma::VISIBILITY, true);
+        let old = Cache { version: 1, files: vec![FileScan {
+            path: "old/renamed-plugin.clap".into(), format: "clap".into(), size: 1, modified: 1,
+            status: Status::Ok, error: String::new(), plugins: vec![Record {
+                id: "de.michaellane.ml-plasma".into(), name: "ML Plasma".into(), vendor: "AQUILA".into(),
+                version: "1".into(), features: vec![], kind: "instrument".into(),
+            }],
+        }] };
         for _ in 0..2 {
-            plugins.merge(&Cache::default());
+            plugins.merge(&old);
             let listed = lists(&plugins.available, &plugins.effects, &Prefs::default(), &plugins.missing);
-            let found: Vec<_> = listed.gens.iter().filter(|e| e.name == ml_plasma::NAME).collect();
-            assert_eq!(found.len(), 1, "the stock synth appears once after an update/rescan");
-            assert!(found[0].builtin);
-            assert_eq!(found[0].category, "Synth");
-            assert_eq!(found[0].vendor, BUILTIN_VENDOR);
-            assert!(!listed.fx.iter().any(|e| e.name == ml_plasma::NAME));
+            assert!(!plugins.available.iter().chain(&plugins.effects).any(|a| crate::plugins::retired_plasma(&a.desc)));
+            assert!(!listed.gens.iter().chain(&listed.fx).any(|e| e.name == "ML Plasma"));
         }
-        crate::settings_file::set_flag(ml_plasma::VISIBILITY, false);
-        let listed = lists(&plugins.available, &plugins.effects, &Prefs::default(), &plugins.missing);
-        assert!(!listed.gens.iter().any(|e| e.name == ml_plasma::NAME));
-        assert!(plugins.available.iter().any(|a| a.desc.id == ml_plasma::ID),
-            "hiding menus must preserve the library used by existing projects");
-        crate::settings_file::set_flag(ml_plasma::VISIBILITY, true);
+        let mut clean = old.clone();
+        clean.prune_retired_plasma();
+        assert!(clean.files.is_empty());
+        let mut mixed = old.clone();
+        mixed.files[0].plugins.push(Record { id: "another.synth".into(), name: "Other synth".into(), vendor: "Other vendor".into(), version: "1".into(), features: vec![], kind: "instrument".into() });
+        mixed.prune_retired_plasma();
+        assert_eq!(mixed.files[0].plugins.len(), 1);
+        assert_eq!(mixed.files[0].plugins[0].id, "another.synth");
+        assert!(builtin_file(Path::new("ML Plasma.clap")));
+        assert!(builtin_file(Path::new("Skelly Plasma.vst3")));
     }
 
     #[test]
@@ -1170,6 +1241,43 @@ mod tests {
 
     /// Combining (spec: ui/plugin-manager.md §3): one entry per plugin in the preferred format, the next format when the
     /// preferred copy is hidden, format labels when combining is off.
+    #[test]
+    fn catalog_large_cache_preserves_indices_and_format_labels() {
+        let mut plugins = crate::plugins::Plugins::builtins();
+        let mut cache = Cache { version: 1, files: Vec::new() };
+        for i in 0..2500 {
+            for (format, ext) in [("clap", "clap"), ("vst3", "vst3")] {
+                cache.files.push(FileScan {
+                    path: format!("external/{i}.{ext}"), format: format.into(), size: 1, modified: 1,
+                    status: Status::Ok, error: String::new(), plugins: vec![Record {
+                        id: format!("vendor.test.{i}"), name: format!("Test synth {i:04}"), vendor: "Independent Test".into(),
+                        version: "1".into(), features: vec![], kind: "instrument".into(),
+                    }],
+                });
+            }
+        }
+        let base = plugins.available.len();
+        plugins.merge(&cache);
+        assert_eq!(plugins.available.len(), base + 5000);
+        let ids: Vec<_> = plugins.available.iter().map(|p|p.desc.uid()).collect();
+        let prefs = Prefs { combine: false, ..Prefs::default() };
+        let listed = entries(&plugins.available, &prefs, &plugins.missing);
+        assert_eq!(listed.iter().filter(|e| e.name.starts_with("Test synth ")).count(), 5000);
+        assert!(listed.iter().filter(|e| e.name.starts_with("Test synth ")).all(|e| e.label.ends_with(" (CLAP)") || e.label.ends_with(" (VST3)")));
+        // A rescan changes one descriptor and removes the other format;
+        // both old indices survive and the missing format no longer labels a twin.
+        cache.files[0].modified = 2;
+        cache.files[0].plugins[0].version = "2".into();
+        cache.files.remove(1);
+        plugins.merge(&cache);
+        assert_eq!(plugins.available.iter().map(|p|p.desc.uid()).collect::<Vec<_>>(), ids);
+        assert_eq!(plugins.available[base].desc.version, "2");
+        assert!(plugins.missing.contains(&ids[base + 1]));
+        let listed = entries(&plugins.available, &prefs, &plugins.missing);
+        assert_eq!(listed.iter().find(|e| e.uid == ids[base]).unwrap().label, "Test synth 0000");
+        assert!(!listed.iter().any(|e| e.uid == ids[base + 1]));
+    }
+
     #[test]
     fn formats_combine_by_preference() {
         let list = vec![

@@ -164,10 +164,8 @@ pub(crate) fn open(name: &str, rate: Option<u32>, buffer: Option<u32>, mut mix: 
             };
             input_ring().push(frames, at);
             crate::input_monitor::push_all(true, now.round() as u32, frames, at);
-            let cap = crate::capture::capture();
-            if cap.on() {
-                cap.push(frames, at);
-            }
+            // Use the gated dispatcher for every armed input; never initialize a ring here.
+            crate::capture::push_inputs(true, frames, at);
         }
         let sum = mix.block(frames);
         // One output: both sides (`Side::Both`).

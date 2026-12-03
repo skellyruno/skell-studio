@@ -18,6 +18,9 @@ use crate::playlist::{self as pl, Mark, Overlay, PGeom, PickKind, MARKER_H, TITL
 /// Default pixels per bar (the zoom is `State::playlist_bar_w`).
 pub const BAR_W: f32 = 60.0;
 
+// Keep track names clear of their automation toggle while preserving the lower control row.
+const TRACK_HEAD_W: f32 = 122.0;
+
 // Clip colours (spec: ui/playlist.md §2).
 const CLIP_BORDER: u32 = 0x353c41;
 const TITLE_TOP: u32 = 0x50595e;
@@ -71,7 +74,7 @@ fn clip_controls(ui: &mut Ui, s: &State, strip: Rect) {
     }
     let Some(kind) = s.playlist.controls.shown else {
         let label = if add { Rect::new(strip.x, strip.y, strip.w - 25., strip.h) } else { strip };
-        ui.c.text_center(Font::new(11), label, ui.t.text_faint, "TRACKS");
+        ui.c.text_center(Font::new(11).bold(), label, ui.t.text_dim, "TRACKS");
         return;
     };
     for (i, (k, hint)) in [(PickKind::Audio, "Audio clip controls"), (PickKind::Automation, "Automation editing controls"), (PickKind::Pattern, "Pattern note colors")].into_iter().enumerate() {
@@ -229,7 +232,9 @@ pub fn paint(ui: &mut Ui, s: &State, r: Rect, f: &FrameInfo) {
         let show_colors = crate::workspace_visibility::shown(crate::clip_picker::COLOR_VISIBILITY);
         let name_inset = if show_colors { 10.0 } else { 5.0 };
         ui.c.push_clip(list);
-        for (i, &src) in rows.items.iter().enumerate() {
+        let first = ((offset / pitch).floor() as usize).min(rows.items.len());
+        let end = (((offset + list.h) / pitch).ceil() as usize).min(rows.items.len()).max(first);
+        for (i, &src) in rows.items.iter().enumerate().take(end).skip(first) {
             let row = Rect::new(list.x, list.y + i as f32 * pitch - offset, list.w, pitch - 2.0);
             let visible = row.intersect(&list);
             if visible.is_empty() { continue; }
@@ -267,7 +272,7 @@ pub fn paint(ui: &mut Ui, s: &State, r: Rect, f: &FrameInfo) {
         }
         ui.c.pop_clip();
     }
-    let strip = Rect::new(r.x + pick_w + 2.0, client.y + 1.0, 108.0, 38.0);
+    let strip = Rect::new(r.x + pick_w + 2.0, client.y + 1.0, TRACK_HEAD_W + 10.0, 38.0);
     if super::lemon(ui) {
         ui.c.fill_rrect(strip, lk::r_btn(t), t.track_header);
     } else {
@@ -280,7 +285,7 @@ pub fn paint(ui: &mut Ui, s: &State, r: Rect, f: &FrameInfo) {
 
     // Arrangement geometry.
     let head_x = r.x + pick_w + 2.0;
-    let head_w = 98.0;
+    let head_w = TRACK_HEAD_W;
     let grid = grid_rect(s, r, client);
     debug_assert_eq!(grid, cover);
     let (grid_x, grid_y, grid_w) = (grid.x, grid.y, grid.w);
@@ -549,7 +554,7 @@ pub fn scroll_parts(s: &State, grid: Rect) -> ScrollParts {
         grid,
         ruler: ruler_rect(s, grid),
         lane: (!pl::markers(s).is_empty()).then(|| Rect::new(grid.x, overview.y + 41.0, grid.w, MARKER_H)),
-        heads: Rect::new(grid.x - 110., grid.y, 98.0, grid.h),
+        heads: Rect::new(grid.x - TRACK_HEAD_W - 12.0, grid.y, TRACK_HEAD_W, grid.h),
         vbar: Rect::new(grid.right(), overview.y, 4.0 + bar_sizes().1, grid.bottom() - overview.y),
         overview,
     }
@@ -557,7 +562,7 @@ pub fn scroll_parts(s: &State, grid: Rect) -> ScrollParts {
 
 /// The arrangement grid in a window laid out at `r` with client rect `client` (see `super::frame_rects`).
 pub(crate) fn grid_rect(s: &State, r: Rect, client: Rect) -> Rect {
-    let grid_x = r.x + crate::clip_picker::width(s,r) + 2.0 + 98.0 + 12.0;
+    let grid_x = r.x + crate::clip_picker::width(s,r) + 2.0 + TRACK_HEAD_W + 12.0;
     let grid_w = (r.right() - grid_x - 4.0 - bar_sizes().1).max(1.0);
     let grid_y = client.y + 42.0 + if pl::markers(s).is_empty() { 0.0 } else { MARKER_H };
     Rect::new(grid_x, grid_y, grid_w, (r.bottom() - grid_y).max(0.0))
@@ -1186,10 +1191,7 @@ fn waveform(ui: &mut Ui, s: &State, g: &PGeom, c: &Clip, ch: u16, body: Body, co
     };
     let detail=crate::prefs::text("playlist_wave_detail").and_then(|v|v.parse::<u8>().ok()).unwrap_or(0);
     let fine=if detail>0 && ms_per_tick*frames_per_ms/ppt*px < w.per as f64 {
-        if w.fine.borrow().is_none() {
-            *w.fine.borrow_mut()=os_engine::sample::load_shared(std::path::Path::new(&crate::plugins::resolve_sample(&path))).ok();
-        }
-        w.fine.borrow().clone()
+        s.playlist.fine_wave(&path, &w)
     }else{None};
     // Peaks from `da` to `db` px into the body.
     let reversed=s.project.channel(ch).is_some_and(|ch|ch.sound.fx.flags&os_model::SampleFx::REVERSE!=0);
@@ -1431,6 +1433,11 @@ pub(crate) fn draw_padlock(c: &mut os_ui::Canvas, x: f32, y: f32, scale: f32, in
     }
 }
 
+/// Leave a real hit-target gap before the top-row automation toggle, not merely the LED.
+fn track_label_available_width(label_x: f32, toggle_x: f32) -> f32 {
+    (toggle_x - label_x - 4.0).max(0.0)
+}
+
 /// Choose the largest compact Skell track-label face that fits before the automation control.
 fn track_label_font_size(mut measure: impl FnMut(u16) -> f32, max_width: f32) -> u16 {
     for size in [13u16, 12, 11] {
@@ -1559,7 +1566,7 @@ fn header(ui: &mut Ui, s: &State, g: &PGeom, row: u16, x: f32, w: f32) {
                     Rect::new(hr.x + 31.0, hr.y + 5.0, 12.0, 12.0), text);
             }
             let label_x = hr.x + if lead { 46.0 } else { 33.0 };
-            let label_w = (hr.right() - label_x - 24.0).max(0.0);
+            let label_w = track_label_available_width(label_x, toggle.x);
             let label = pl::track_name(s, row);
             let label_font = Font::new(track_label_font_size(
                 |size| ui.c.text_width(Font::new(size), &label),
@@ -1691,6 +1698,12 @@ fn popup_layout(m: &os_ui::kit::menu::Metrics, items: &[pl::PItem], max_h: f32) 
     (out, col + 1, h)
 }
 
+/// A single long label must never force a menu outside the usable screen.
+fn popup_column_width(label: f32, key: f32, screen_width: f32) -> f32 {
+    let natural = 20.0 + label + if key > 0.0 { key + 24.0 } else { 12.0 } + 14.0;
+    natural.min((screen_width - 2.0).max(1.0))
+}
+
 /// Whether any entry of a submenu (or of its own submenus) does something.
 fn any_enabled(items: &[pl::PItem]) -> bool {
     items.iter().any(|c| !c.head && !c.sep && !c.col && c.enabled && (c.children.is_empty() || any_enabled(&c.children)))
@@ -1712,7 +1725,7 @@ fn popup_list(ui: &mut Ui, items: &[pl::PItem], x: f32, y: f32, screen: (f32, f3
             kw = kw.max(ui.c.text_width(key_font, it.key));
         }
     }
-    let cw = 20.0 + lw + if kw > 0.0 { kw + 24.0 } else { 12.0 } + 14.0;
+    let cw = popup_column_width(lw, kw, screen.0);
     let m = os_ui::kit::menu::metrics(ui.c.scale);
     let max_h = (screen.1 - 8.0).max(m.row);
     let (mut layout, mut cols, mut body_h) = popup_layout(&m, items, max_h);
@@ -1776,7 +1789,7 @@ fn popup_list(ui: &mut Ui, items: &[pl::PItem], x: f32, y: f32, screen: (f32, f3
             } else {
                 ui.c.fill_rect(rr, t.menu_pop_head);
             }
-            ui.c.text(os_ui::kit::menu::app_font(t, 10), rr.x + 4.0, rr.y + 1.0 + (rr.h - os_ui::kit::menu::HEAD) / 2.0, t.menu_pop_head_text, &it.label);
+            ui.c.text_clip(os_ui::kit::menu::app_font(t, 10), rr.x + 4.0, rr.y + 1.0 + (rr.h - os_ui::kit::menu::HEAD) / 2.0, (rr.w - 8.0).max(0.0), t.menu_pop_head_text, &it.label);
             continue;
         }
         // Greyed out: a disabled entry, or a submenu with nothing available in it (it still opens, to show what is
@@ -1828,12 +1841,16 @@ fn popup_list(ui: &mut Ui, items: &[pl::PItem], x: f32, y: f32, screen: (f32, f3
         }
         let color=if let pl::Cmd::Piano(crate::piano_tools::NCmd::NoteColor(n))=it.cmd{crate::piano_note_mode::color(t,n)}else{color};
         let label_y = os_ui::kit::menu::app_row_text_y(ui.c, t, rr, font, 2.0);
-        ui.c.text_clip(font, rr.x + 20.0, label_y, lw + 4.0, color, &it.label);
         let right = rr.right() - if it.children.is_empty() { 8.0 } else { 16.0 };
+        let key_w = if it.key.is_empty() { 0.0 } else { ui.c.text_width(key_font, it.key).min(rr.w * 0.4) };
+        let label_room = (right - key_w - 6.0 - (rr.x + 20.0)).max(0.0);
+        ui.c.text_clip(font, rr.x + 20.0, label_y, label_room.min(lw + 4.0), color, &it.label);
         if !it.key.is_empty() {
             let sc = if live { t.menu_pop_shortcut } else { t.menu_pop_dim.mix(t.menu_pop, 0.35) };
             let key_y = os_ui::kit::menu::app_row_text_y(ui.c, t, rr, key_font, 3.0);
+            ui.c.push_clip(Rect::new(right - key_w, rr.y, key_w, rr.h));
             ui.c.text_right(key_font, right, key_y, sc, it.key);
+            ui.c.pop_clip();
         }
         if !it.children.is_empty() {
             let ax = rr.right() - 11.0;
@@ -1853,7 +1870,25 @@ fn popup_list(ui: &mut Ui, items: &[pl::PItem], x: f32, y: f32, screen: (f32, f3
 
 #[cfg(test)]
 mod track_label_font_tests {
-    use super::track_label_font_size;
+    use super::{popup_column_width, track_label_available_width, track_label_font_size, TRACK_HEAD_W};
+
+    #[test]
+    fn popup_long_labels_fit_compact_screen() {
+        assert_eq!(popup_column_width(4000.0, 60.0, 640.0), 638.0);
+        assert_eq!(popup_column_width(80.0, 0.0, 640.0), 126.0);
+        assert_eq!(popup_column_width(80.0, 50.0, 640.0), 188.0);
+    }
+
+    #[test]
+    fn default_track_name_has_room_without_crossing_automation_toggle() {
+        // The top-row number takes 33 px; the toggle begins 40 px from the right edge.
+        let label_x = 33.0;
+        let toggle_x = TRACK_HEAD_W - 40.0;
+        let available = track_label_available_width(label_x, toggle_x);
+        assert!(available >= 41.0, "default Track 1 should remain readable");
+        assert!(label_x + available + 4.0 <= toggle_x);
+        assert_eq!(track_label_available_width(toggle_x + 1.0, toggle_x), 0.0);
+    }
 
     #[test]
     fn keeps_default_face_when_track_name_fits() {

@@ -112,6 +112,14 @@ fn harmony_boxes(ui:&mut Ui,s:&State,x:f32,y:f32,w:f32,h:f32) {
     }
 }
 
+fn first_visible_repeat(position: u32, interval: u32, left_tick: f32) -> u64 {
+    let start = u64::from(position);
+    let step = u64::from(interval.max(1));
+    let left = left_tick.floor().max(0.0) as u64;
+    let count = (left.saturating_sub(start) / step).saturating_sub(1).max(1);
+    start.saturating_add(count.saturating_mul(step))
+}
+
 pub fn paint(ui: &mut Ui, s: &State, r: Rect, f: &FrameInfo) {
     let t = ui.t;
     let channel = s.project.channels.get(s.selected_channel);
@@ -143,6 +151,12 @@ pub fn paint(ui: &mut Ui, s: &State, r: Rect, f: &FrameInfo) {
     let pat = s.project.patterns.iter().find(|p| p.number == s.pattern);
     let notes: &[Note] = pat.map_or(&[], |p| &p.notes);
     let sel = s.piano.selection(s.pattern, ch);
+    // Build a membership mask only when needed. Selecting thousands of notes
+    // must not turn every note and velocity paint into a linear selection scan.
+    let mut selected_notes = if sel.is_empty() { Vec::new() } else { vec![false; notes.len()] };
+    for &i in &sel {
+        if let Some(selected) = selected_notes.get_mut(i) { *selected = true; }
+    }
     // Only a ruler time selection shades the grid, and only its columns (§10).
     let range = s.piano.range.map(|(a, b)| (g.x_of(a as f32), g.x_of(b as f32)));
 
@@ -222,7 +236,7 @@ pub fn paint(ui: &mut Ui, s: &State, r: Rect, f: &FrameInfo) {
         if vis.w <= 0.0 || vis.h <= 0.0 {
             continue;
         }
-        let selected = sel.contains(&i);
+        let selected = selected_notes.get(i).copied().unwrap_or(false);
         let hint = format!("{}  -  velocity {}%", key_name(i32::from(n.key)), (u32::from(n.velocity) * 100 + 64) / 128);
         ui.hit(vis, Action::PianoNote(i), hint);
         let (top, bottom, rim, text) = if selected {
@@ -265,15 +279,18 @@ pub fn paint(ui: &mut Ui, s: &State, r: Rect, f: &FrameInfo) {
         }
         // A repeating note shows a tick at every repeat interval inside its body (spec §7a).
         if let Some(iv) = n.repeat_ticks(s.project.ppq) {
-            let end = n.position + piano::shown_len(s, n);
-            let mut at = n.position + iv;
-            let px = g.x_of((n.position + iv) as f32) - g.x_of(n.position as f32);
-            while at < end && px >= 2.0 {
+            let end = n.position.saturating_add(piano::shown_len(s, n));
+            let px = g.x_of(n.position.saturating_add(iv) as f32) - g.x_of(n.position as f32);
+            // Jump straight to the visible repeat interval, retaining one
+            // interval of slack for floating point rounding at the left edge.
+            let mut at = first_visible_repeat(n.position, iv, g.tick_at(l.grid.x));
+            while at < u64::from(end) && px >= 2.0 {
                 let x = g.x_of(at as f32).floor();
+                if x >= l.grid.right() { break; }
                 if x >= l.grid.x && x < l.grid.right() {
                     ui.c.fill_rect(Rect::new(x, body.y, 1.0, body.h), rim);
                 }
-                at += iv;
+                at += u64::from(iv);
             }
         }
         // A slide note shows a small filled triangle at its right end, a note with its own portamento switch a small
@@ -380,7 +397,7 @@ pub fn paint(ui: &mut Ui, s: &State, r: Rect, f: &FrameInfo) {
         ui.c.polyline(&[(x - 2.5, y + 4.), (x, y + 6.5), (x + 2.5, y + 4.)], 1., ink);
     }
 
-    velocity_panel(ui, s, &l, &g, notes, ch, &sel);
+    velocity_panel(ui, s, &l, &g, notes, ch, &sel, &selected_notes);
     resize_zones(ui, s, Win::PianoRoll, outer);
 }
 
@@ -562,20 +579,56 @@ fn overview(ui: &mut Ui, s: &State, l: &Layout, g: &Geom, notes: &[Note], ch: Op
     let (low, high) = channel_notes.clone().fold((u16::MAX, 0), |(lo, hi), n| (lo.min(n.key), hi.max(n.key)));
     let center = (f32::from(low) + f32::from(high)) / 2.0;
     let pitch_span = f32::from(high.saturating_sub(low)).max(1.0);
-    let clip = piano::active_clip(s);
+    // The active clip's window and rate do not change between notes. Avoid
+    // cloning the clip and resolving its source window for every mini-map dash.
+    let transform = piano::active_clip(s).map(|c| {
+        (f64::from(c.position), crate::playlist::window(s, &c).0, c.pattern_rate())
+    });
     ui.c.push_clip(Rect::new(track.x,track.y+1.,track.w,(track.h-2.).max(0.)));
     for n in channel_notes {
-        let position = clip.clone().map_or(f64::from(n.position), |c| {
-            f64::from(c.position) + (f64::from(n.position) - crate::playlist::window(s, &c).0) / c.pattern_rate()
+        let position = transform.map_or(f64::from(n.position), |(position, window, rate)| {
+            position + (f64::from(n.position) - window) / rate
         });
         let x = track.x + position as f32 / span * track.w;
-        let length = clip.clone().map_or(piano::shown_len(s, n) as f64, |c| piano::shown_len(s, n) as f64 / c.pattern_rate());
+        let shown = piano::shown_len(s, n) as f64;
+        let length = transform.map_or(shown, |(_, _, rate)| shown / rate);
         let w = (length as f32 / span * track.w).max(2.0);
         let h = if o.h >= 18.0 { 3.0 } else { 2.0 };
         let y = o.cy() - h / 2.0 - (f32::from(n.key) - center) / pitch_span * (o.h - h - 4.0);
         ui.c.fill_rect(Rect::new(x, y.round(), w, h), dash);
     }
     ui.c.pop_clip();
+}
+
+/// Preserve absolute bar numbers across signature changes while skipping bars
+/// entirely to the left of the ruler. The binary search uses the same pixel
+/// conversion as painting, including f32 rounding on very long timelines.
+fn visible_ruler_bars(g: &Geom, left_x: f32, end: f32) -> Vec<(u32, u32)> {
+    if g.x_of(0.0) >= left_x {
+        return g.bar_lines(end);
+    }
+    let mut out = Vec::new();
+    let mut preceding = 0u64;
+    for (i, &(start, bar, _)) in g.bars.iter().enumerate() {
+        if (start as f32) >= end { break; }
+        let next = g.bars.get(i + 1).map_or(u32::MAX, |r| r.0);
+        let stride = u64::from(bar.max(1));
+        let count = u64::from(next.saturating_sub(start)).div_ceil(stride);
+        let tick_at = |index: u64| u64::from(start) + index * stride;
+        let (mut lo, mut hi) = (0u64, count);
+        while lo < hi {
+            let mid = lo + (hi - lo) / 2;
+            if g.x_of(tick_at(mid) as f32) < left_x { lo = mid + 1; }
+            else { hi = mid; }
+        }
+        for index in lo..count {
+            let tick = tick_at(index) as u32;
+            if (tick as f32) >= end { break; }
+            out.push((tick, (preceding + index + 1) as u32));
+        }
+        preceding += count;
+    }
+    out
 }
 
 fn ruler(ui: &mut Ui, l: &Layout, g: &Geom, range: Option<(f32, f32)>, marker: u32, markers: &[(u32, String)]) {
@@ -599,7 +652,7 @@ fn ruler(ui: &mut Ui, l: &Layout, g: &Geom, range: Option<(f32, f32)>, marker: u
     // Bar numbers on the pattern's own bars (its time-signature markers, spec: ui/pattern-time-signature.md §2).
     let bar_px = g.ppt * g.bar as f32;
     let step = if bar_px < 30.0 { 4 } else if bar_px < 60.0 { 2 } else { 1 };
-    for (tick, n) in g.bar_lines(g.scroll_x + l.grid.w / g.ppt) {
+    for (tick, n) in visible_ruler_bars(g, l.grid.x - 40.0, g.scroll_x + l.grid.w / g.ppt) {
         let x = g.x_of(tick as f32);
         if (n - 1) % step != 0 || x < l.grid.x - 40.0 {
             continue;
@@ -856,7 +909,7 @@ fn grid_rows(ui: &mut Ui, s: &State, l: &Layout, g: &Geom, clip: Rect, selecting
     ui.c.pop_clip();
 }
 
-fn velocity_panel(ui: &mut Ui, s: &State, l: &Layout, g: &Geom, notes: &[Note], ch: Option<u16>, sel: &[usize]) {
+fn velocity_panel(ui: &mut Ui, s: &State, l: &Layout, g: &Geom, notes: &[Note], ch: Option<u16>, sel: &[usize], selected_notes: &[bool]) {
     let t = ui.t;
     // Splitter with a grip (§1): drag to share the height, double-click to hide / show the event panel (spec:
     // ui/event-panel-splitter.md). The grip stays on a collapsed band so that it can be found.
@@ -908,7 +961,7 @@ fn velocity_panel(ui: &mut Ui, s: &State, l: &Layout, g: &Geom, notes: &[Note], 
         i += 1;
     }
     columns(ui, s, g, p, &bands, bar_line(t));
-    ui.c.text(Font::new(16), p.x + 7.0, p.y + 2.0, t.text_faint.shade(-0.35), lane.name());
+    ui.c.text(Font::new(16), p.x + 7.0, p.y + 2.0, t.text_dim, lane.name());
 
     if lane.is_channel() {
         control_bars(ui, s, g, p, lane, ch);
@@ -931,7 +984,7 @@ fn velocity_panel(ui: &mut Ui, s: &State, l: &Layout, g: &Geom, notes: &[Note], 
         let top = lane.y_of(p, lane.get(n)).round();
         // Bipolar lanes hang the stem from the centre line.
         let base = lane.center().map_or(p.bottom(), |c| lane.y_of(p, c).round());
-        let (stem, dot) = if sel.contains(&idx) {
+        let (stem, dot) = if selected_notes.get(idx).copied().unwrap_or(false) {
             (t.note_sel_top.mix(t.note_sel_bottom, 0.4), t.note_sel_rim)
         } else if n.muted() {
             (ui.t.s(0x80858a), ui.t.s(0x474a4d))
@@ -1061,6 +1114,44 @@ fn lane_menu(ui: &mut Ui, s: &State, l: &Layout, k: f32) {
 #[cfg(test)]
 mod overview_clip_tests{
     use super::*;
+    #[test]
+    fn scrolled_ruler_preserves_absolute_bar_numbers_and_signature_boundaries() {
+        let app = crate::app::App::new(None);
+        let mut g = Geom::timeline(&app.state, Rect::new(73.0, 64.0, 900.0, 400.0));
+        g.bars = vec![(0, 96, 24), (1001, 72, 24), (3479, 60, 20)];
+        for ppt in [0.03125, 0.25, 1.5] {
+            g.ppt = ppt;
+            for scroll in [-100.0, 0.0, 120.25, 1001.0, 3479.0, 6500.5, 2_000_000.0] {
+                g.scroll_x = scroll;
+                let left = g.grid.x - 40.0;
+                let end = g.scroll_x + g.grid.w / g.ppt;
+                let expected: Vec<_> = g.bar_lines(end).into_iter()
+                    .filter(|&(tick, _)| g.x_of(tick as f32) >= left).collect();
+                let actual: Vec<_> = visible_ruler_bars(&g, left, end).into_iter()
+                    .filter(|&(tick, _)| g.x_of(tick as f32) >= left).collect();
+                assert_eq!(actual, expected, "scroll={scroll}, ppt={ppt}");
+            }
+        }
+        // A short visible window near the maximum tick must not enumerate
+        // billions of bars from the origin.
+        g.bars = vec![(0, 1, 1)];
+        g.ppt = 1.0;
+        g.scroll_x = 4_000_000_000.0;
+        let bars = visible_ruler_bars(&g, g.grid.x - 40.0, g.scroll_x + 1024.0);
+        assert!(!bars.is_empty() && bars.len() < 2048);
+        assert!(bars.iter().all(|&(tick, number)| number == tick + 1));
+    }
+    #[test]
+    fn long_repeat_note_skips_hidden_intervals_without_changing_alignment() {
+        for left in [0.0, 10.0, 31.5, 1000.25, 1_000_000.0] {
+            let first = first_visible_repeat(10, 12, left);
+            assert!(first >= 22);
+            assert_eq!((first - 10) % 12, 0);
+            let expected = (1u64..).map(|i| 10 + i * 12).find(|&tick| tick as f32 >= left).unwrap();
+            assert!(first <= expected && expected - first <= 24);
+        }
+        assert_eq!(first_visible_repeat(u32::MAX, 12, 0.0), u64::from(u32::MAX) + 12);
+    }
     #[test]
     fn piano_row_seams_stay_consistent_while_scrolling() {
         let mut app = crate::app::App::new(None);

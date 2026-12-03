@@ -66,9 +66,9 @@ const CONTROLS: [Control; 4] = [
 ];
 
 pub const SPEC: &Spec = &Spec {
-    name: "Lemon Formula Controller",
+    name: "Skelly Formula Controller",
     word: "FORMULA CONTROLLER",
-    about: "AQUILA's formula controller",
+    about: "Skelly Audio's formula controller",
     settings: &SETTINGS,
     version: Some(VERSION),
     any_version: false,

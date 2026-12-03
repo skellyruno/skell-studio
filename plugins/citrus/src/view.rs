@@ -228,7 +228,7 @@ pub fn height(no_keys: bool) -> u32 {
 pub fn paint(c: &mut Canvas, m: &Model, st: &ViewState, hint: &str) -> Vec<Hit> {
     let mut ui = Ui { c, m, st, hits: Vec::new() };
     ui.c.begin_frame(None);
-    ui.c.clear(BG);
+    lemon::hardware_background(ui.c, Rect::new(0., 0., W as f32, H as f32), lemon::hardware_identity("CITRUS"));
     match st.cover {
         Cover::Info => info(&mut ui),
         Cover::Diagram => diagram(&mut ui),
@@ -256,7 +256,7 @@ pub fn paint(c: &mut Canvas, m: &Model, st: &ViewState, hint: &str) -> Vec<Hit> 
 // Widgets
 
 fn panel(ui: &mut Ui, r: Rect) {
-    lemon::plug_panel(ui.c, r);
+    lemon::hardware_panel(ui.c, r, lemon::hardware_identity("CITRUS"));
 }
 
 /// A fader's groove from `top` to `bot` at `x`: the value filled in lemon from `zero`, the cap at `y`.
@@ -286,7 +286,7 @@ fn slider(ui: &mut Ui, f: Field, x: f32, top: f32, bot: f32, label: &str) {
 
 /// A knob of radius `r`: the kit's plugin dial, the value's arc in `accent` (from the top for bipolar ranges).
 fn dial(ui: &mut Ui, cx: f32, cy: f32, r: f32, norm: f32, bipolar: bool, accent: Color, hot: bool) {
-    lemon::dial(ui.c, cx, cy, r, (r * 0.2).clamp(1.8, 2.8), norm, bipolar, accent, Look::hover(hot));
+    lemon::hardware_dial(ui.c, cx, cy, r, (r * 0.2).clamp(1.8, 2.8), norm, bipolar, accent, Look::hover(hot), lemon::hardware_identity("CITRUS"));
 }
 
 fn knob(ui: &mut Ui, f: Field, cx: f32, cy: f32, r: f32, label: &str) {
@@ -596,16 +596,17 @@ fn quality(ui: &mut Ui) {
     }
 }
 
-/// The lemon mark and "ML CITRUS" in the wordmark's grey condensed caps, the pair centred in `r`; `s` = the lemon's half
+/// The lemon mark and "SKELLY CITRUS" in the wordmark's grey condensed caps, the pair centred in `r`; `s` = the lemon's half
 /// length.
-fn emblem(ui: &mut Ui, r: Rect, f: Font, s: f32) {
-    let wn = lemon::spaced_width(ui.c, f, "ML CITRUS", 3.0);
+fn emblem(ui: &mut Ui, r: Rect, mut f: Font, s: f32) {
+    while f.size > 10 && lemon::spaced_width(ui.c, f, "SKELLY CITRUS", 3.0) + 3.5 * s > r.w - 4.0 { f.size -= 1; }
+    let wn = lemon::spaced_width(ui.c, f, "SKELLY CITRUS", 3.0);
     // The tilted lemon's width with its nubs, and the space before the name.
     let (wl, gap) = (2.2 * s, (s * 1.3).round());
     let x = (r.cx() - (wl + gap + wn) / 2.0).round();
     let y = (r.cy() - ui.c.line_height(f) / 2.0).round();
     lemon::lemon_mark(ui.c, x + wl / 2.0, r.cy(), s, brand::MAIN);
-    lemon::spaced(ui.c, f, x + wl + gap, y, plug::WORDMARK, "ML CITRUS", 3.0);
+    lemon::spaced(ui.c, f, x + wl + gap, y, plug::WORDMARK, "SKELLY CITRUS", 3.0);
 }
 
 fn patch_text(ui: &mut Ui, hint: &str) {
@@ -1478,7 +1479,7 @@ fn info(ui: &mut Ui) {
     emblem(ui, mid, Font::condensed(32, 0).bold(), 9.0);
     let v = format!("Version {}", ui.m.version);
     ui.c.text_center(LABEL, Rect::new(0.0, mid.bottom() + 8.0, w, 16.0), DIM, &v);
-    ui.c.text_center(LABEL, Rect::new(0.0, mid.bottom() + 26.0, w, 16.0), DIM, "AQUILA's six-operator synthesizer");
+    ui.c.text_center(LABEL, Rect::new(0.0, mid.bottom() + 26.0, w, 16.0), DIM, "Skelly Audio's six-operator synthesizer");
     ui.c.text_center(SMALL, Rect::new(0.0, h - 30.0, w, 16.0), FAINT, "Click to return");
     ui.hit(Rect::new(0.0, 0.0, w, h), Target::Cover);
 }

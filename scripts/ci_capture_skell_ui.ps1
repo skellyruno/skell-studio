@@ -17,11 +17,24 @@ $views = @(
     @{Name="mixer-2560x1440-150pct"; View="mixer"; Size="2560x1440"; Extra=@("--no-rack","--scale","1.5")}
 )
 
+# Capture every main dropdown and settings tab, plus common compact/high-DPI menus.
+$menuNames = @("file","edit","add","patterns","view","options","tools","help")
+for ($i = 0; $i -lt $menuNames.Count; $i++) {
+    $views += @{Name="menu-$($menuNames[$i])-1920x1080"; View="playlist"; Size="1920x1080"; Extra=@("--no-rack","--menu","$i")}
+}
+$tabs = @("midi","audio","recording","general","file","plugins","theme","project","info","debug","about","visibility","menus","controls")
+for ($i = 0; $i -lt $tabs.Count; $i++) {
+    $views += @{Name="settings-$($tabs[$i])-1920x1080"; View="playlist"; Size="1920x1080"; Extra=@("--no-rack","--settings","$i")}
+}
+$views += @{Name="plugin-palette-1280x720"; View="playlist"; Size="1280x720"; Extra=@("--no-rack","--plugin-menu","all")}
+$views += @{Name="menu-options-2560x1440-150pct"; View="playlist"; Size="2560x1440"; Extra=@("--no-rack","--menu","5","--scale","1.5")}
+$views += @{Name="browser-menu-1280x720"; View="playlist"; Size="1280x720"; Extra=@("--no-rack","--browser-menu")}
+
 $manifest = @("SKELL STUDIO | NATIVE UI RENDERER CAPTURES",
     "Source: executable built from this GitHub Actions checkout",
     "Method: Skell Studio built-in --screenshot; renders the real App::paint UI without an OS window",
     "Not an interactive Windows session; real mouse interactions, plugin editors and audio remain unverified",
-    "Build: fast skell-preview (non-release, not for DSP/CPU measurements)",
+    "Build: optimized skell-preview (non-release; not a controlled DSP/CPU benchmark)",
     "Plugin palette capture settles the 180 ms open animation and is SHA-256 checked against playlist.", "")
 foreach($v in $views) {
     $file = "captures/$($v.Name).png"
@@ -31,6 +44,7 @@ foreach($v in $views) {
     # LASTEXITCODE for an invocation. Wait for the actual process explicitly.
     # Quote each argument because CI/workspace paths can contain spaces.
     $quotedArgs = ($args | ForEach-Object { '"' + ($_ -replace '"', '\\"') + '"' }) -join ' '
+    $clock = [Diagnostics.Stopwatch]::StartNew()
     $proc = Start-Process -FilePath (Resolve-Path $Exe).Path -ArgumentList $quotedArgs -PassThru -NoNewWindow
     try {
         if (-not $proc.WaitForExit(60000)) {
@@ -56,7 +70,8 @@ foreach($v in $views) {
     if ($w -ne [int]$dims[0] -or $h -ne [int]$dims[1]) {
         throw "Wrong PNG dimensions $w x $h; wanted $($v.Size): $file"
     }
-    $manifest += "$file | $w x $h | $($bytes.Length) bytes"
+    $clock.Stop()
+    $manifest += "$file | $w x $h | $($bytes.Length) bytes | render process $($clock.ElapsedMilliseconds) ms"
     Write-Host "PASS: native PNG $w x $h, $($bytes.Length) bytes"
 }
 $playlistHash = (Get-FileHash "captures/playlist-1920x1080.png" -Algorithm SHA256).Hash
@@ -65,4 +80,14 @@ if ($playlistHash -eq $paletteHash) {
     throw "Plugin palette capture is byte-identical to playlist; expected an open palette."
 }
 $manifest += "Plugin palette distinct from playlist | SHA-256 $paletteHash"
+# A hidden or incorrectly routed settings page used to silently pass as the playlist.
+$settingsHashes = @{}
+foreach ($tab in $tabs) {
+    $file = "captures/settings-$tab-1920x1080.png"
+    $hash = (Get-FileHash $file -Algorithm SHA256).Hash
+    if ($hash -eq $playlistHash) { throw "Settings $tab rendered the playlist instead of the settings panel" }
+    if ($settingsHashes.ContainsKey($hash)) { throw "Settings $tab rendered the same pixels as $($settingsHashes[$hash])" }
+    $settingsHashes[$hash] = $tab
+}
+$manifest += "All $($tabs.Count) settings pages distinct from the playlist and each other."
 $manifest | Set-Content "captures/CAPTURE_MANIFEST.txt" -Encoding utf8

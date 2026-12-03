@@ -8,7 +8,8 @@
 
 use std::borrow::Cow;
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, atomic::{AtomicU64, Ordering}, mpsc};
 use std::rc::Rc;
 
 use os_model::{
@@ -513,6 +514,9 @@ pub enum Cmd {
     Arrange(crate::arrange::Layout),
     /// VIEW ▸ Background ▸ Set image wallpaper... (`crate::wallpaper`).
     Wallpaper,
+    WallpaperSelect(std::path::PathBuf),
+    WallpaperDefault,
+    WallpaperOff,
     /// A toolbar preset picked (spec: ui/toolbar-menu.md §8).
     ToolbarPreset(crate::toolbar::PresetId),
     /// The toolbar editor's Save preset as... and Delete preset.
@@ -670,11 +674,114 @@ pub struct Wave {
     pub frames: usize,
     pub per: usize,
     pub peaks: Vec<(f32, f32)>,
+    pub(crate) peak_blocks: Vec<(f32, f32)>,
 }
 
 impl Wave {
+    pub(crate) fn from_sample(s: &os_engine::sample::Sample) -> Self {
+        let per = 64;
+        let peaks: Vec<_> = s.left.chunks(per).zip(s.right.chunks(per)).map(|(l, r)| {
+            l.iter().zip(r).map(|(a, b)| (a + b) * 0.5)
+                .fold((f32::MAX, f32::MIN), |(lo, hi), v| (lo.min(v), hi.max(v)))
+        }).collect();
+        let peak_blocks = peaks.chunks(64).map(|p| p.iter().copied().fold((0.0f32, 0.0f32),
+            |(lo, hi), (a, b)| (lo.min(a), hi.max(b)))).collect();
+        Self { fine: RefCell::new(None), rate: s.rate, frames: s.frames(), per, peaks, peak_blocks }
+    }
+    /// Exact zero-centred range for rack thumbnails; skip complete blocks of
+    /// 64 peaks without losing impulses. Partial edges retain full resolution.
+    pub fn range_peaks(&self, a: usize, b: usize) -> (f32, f32) {
+        let mut a = a.min(self.peaks.len());
+        let b = b.min(self.peaks.len());
+        let mut out = (0.0f32, 0.0f32);
+        let mut add = |(lo, hi): (f32, f32)| { out.0 = out.0.min(lo); out.1 = out.1.max(hi); };
+        while a < b {
+            if a % 64 == 0 && b - a >= 64 && a / 64 < self.peak_blocks.len() {
+                add(self.peak_blocks[a / 64]); a += 64;
+            } else { add(self.peaks[a]); a += 1; }
+        }
+        out
+    }
     pub fn secs(&self) -> f64 {
         self.frames as f64 / f64::from(self.rate.max(1))
+    }
+}
+
+// Painting and periodic clip fitting may queue a waveform, never decode it.
+// Explicit editing/import commands retain their synchronous validation contract.
+thread_local! { static DEFER_WAVES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
+pub(crate) fn defer_waves<T>(f: impl FnOnce() -> T) -> T {
+    struct Restore(bool);
+    impl Drop for Restore { fn drop(&mut self) { DEFER_WAVES.with(|v| v.set(self.0)); } }
+    let _restore = Restore(DEFER_WAVES.with(|v| v.replace(true)));
+    f()
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+enum WaveKind { Peaks, Tones, Fine }
+struct WaveRequest { generation: u64, path: String, kind: WaveKind, factory: Option<std::path::PathBuf> }
+enum WaveData {
+    Peaks(Option<Wave>),
+    Tones(Option<os_dsp::tone::Tones>),
+    Fine(Option<Arc<os_engine::sample::Sample>>),
+}
+struct WaveResult { generation: u64, path: String, kind: WaveKind, data: WaveData }
+struct WaveWorker {
+    tx: mpsc::SyncSender<WaveRequest>,
+    rx: mpsc::Receiver<WaveResult>,
+    generation: Arc<AtomicU64>,
+}
+impl Drop for WaveWorker {
+    fn drop(&mut self) { self.generation.fetch_add(1, Ordering::AcqRel); }
+}
+#[derive(Default)]
+struct WaveJobs {
+    worker: Option<WaveWorker>,
+    pending: HashSet<(String, WaveKind)>,
+    fine_failed: HashSet<String>,
+    retry_needed: bool,
+}
+impl WaveJobs {
+    const LIMIT: usize = 8;
+    fn start() -> Option<WaveWorker> {
+        let (tx, requests) = mpsc::sync_channel::<WaveRequest>(Self::LIMIT);
+        let (results, rx) = mpsc::channel();
+        let generation = Arc::new(AtomicU64::new(0));
+        let current = generation.clone();
+        std::thread::Builder::new().name("skell-waveforms".into()).spawn(move || {
+            while let Ok(job) = requests.recv() {
+                if job.generation != current.load(Ordering::Acquire) { continue; }
+                let library = os_engine::SampleLibrary::new(job.factory.or_else(os_engine::SampleLibrary::default_factory_dir));
+                let file = library.resolve(&job.path).unwrap_or_else(|| std::path::PathBuf::from(&job.path));
+                let sample = os_engine::sample::load_shared(&file).ok();
+                let data = match job.kind {
+                    WaveKind::Peaks => WaveData::Peaks(sample.as_deref().map(Wave::from_sample)),
+                    WaveKind::Tones => WaveData::Tones(sample.map(|s| os_dsp::tone::Tones::analyse_stereo(&s.left, &s.right, s.rate))),
+                    WaveKind::Fine => WaveData::Fine(sample),
+                };
+                if job.generation != current.load(Ordering::Acquire) { continue; }
+                if results.send(WaveResult { generation: job.generation, path: job.path, kind: job.kind, data }).is_err() { break; }
+                os_clap::wake();
+            }
+        }).ok()?;
+        Some(WaveWorker { tx, rx, generation })
+    }
+    fn request(&mut self, path: &str, kind: WaveKind) {
+        if self.pending.len() >= Self::LIMIT || self.pending.iter().any(|(p, k)| p == path && *k == kind) { return; }
+        if self.worker.is_none() { self.worker = Self::start(); }
+        let Some(w) = &self.worker else { return; };
+        let request = WaveRequest { generation: w.generation.load(Ordering::Acquire), path: path.to_owned(), kind, factory: crate::factory_folder::chosen() };
+        match w.tx.try_send(request) {
+            Ok(()) => { self.pending.insert((path.to_owned(), kind)); }
+            Err(mpsc::TrySendError::Full(_)) => { self.retry_needed = true; }
+            Err(mpsc::TrySendError::Disconnected(_)) => { self.worker = None; self.pending.clear(); }
+        }
+    }
+    fn reset(&mut self) {
+        if let Some(w) = &self.worker { w.generation.fetch_add(1, Ordering::AcqRel); }
+        self.pending.clear();
+        self.fine_failed.clear();
+        self.retry_needed = false;
     }
 }
 
@@ -787,6 +894,7 @@ pub struct PlaylistState {
     pub tones: RefCell<HashMap<String, Option<Rc<os_dsp::tone::Tones>>>>,
     /// A project is loading and its files decode off the UI thread: waveforms wait (spec: ui/project-loading.md).
     pub wave_wait: bool,
+    wave_jobs: RefCell<WaveJobs>,
     /// Performance mode's launched clips (spec: ui/performance-mode.md).
     pub perform: crate::perform::Perform,
     /// Performance mode's progress displays on the zone's clips and in the track headers, and whether Ctrl+click
@@ -941,6 +1049,7 @@ impl Default for PlaylistState {
             waves: RefCell::new(HashMap::new()),
             tones: RefCell::new(HashMap::new()),
             wave_wait: false,
+            wave_jobs: RefCell::new(WaveJobs::default()),
             perform: crate::perform::Perform::default(),
             perf_clip_progress: true,
             perf_track_progress: false,
@@ -956,7 +1065,9 @@ impl PlaylistState {
     /// comes with the project, `load_view`).
     pub fn reset(&mut self) {
         let (tool, snap, pick_rows) = (self.tool, self.snap, self.pick_rows);
-        *self = PlaylistState { tool, snap, pick_rows, ..PlaylistState::default() };
+        let mut jobs = std::mem::take(self.wave_jobs.get_mut());
+        jobs.reset();
+        *self = PlaylistState { tool, snap, pick_rows, wave_jobs: RefCell::new(jobs), ..PlaylistState::default() };
     }
 
     /// The shown picker list's item pitch.
@@ -966,6 +1077,7 @@ impl PlaylistState {
 
     /// The waveform of a sample path (loaded and summarised once).
     pub fn wave(&self, path: &str) -> Option<Rc<Wave>> {
+        if DEFER_WAVES.with(|v| v.get()) { return self.display_wave(path); }
         if let Some(w) = self.waves.borrow().get(path) {
             return w.clone();
         }
@@ -974,44 +1086,74 @@ impl PlaylistState {
         }
         // The decode is shared with the sampler playing the file (decoded once, while the project loaded).
         let file = crate::plugins::resolve_sample(path);
-        let w = os_engine::sample::load_shared(std::path::Path::new(&file)).ok().map(|s| {
-            let per = 64usize;
-            let peaks = s
-                .left
-                .chunks(per)
-                .zip(s.right.chunks(per))
-                .map(|(l, r)| {
-                    // The chunk's own range (a DC sample is one value, not a band from zero; §9a signed waveforms).
-                    let (mut lo, mut hi) = (f32::MAX, f32::MIN);
-                    for (a, b) in l.iter().zip(r) {
-                        let v = (a + b) * 0.5;
-                        lo = lo.min(v);
-                        hi = hi.max(v);
-                    }
-                    (lo, hi)
-                })
-                .collect();
-            Rc::new(Wave { fine: RefCell::new(None), rate: s.rate, frames: s.frames(), per, peaks })
-        });
+        let w = os_engine::sample::load_shared(std::path::Path::new(&file)).ok()
+            .map(|s| Rc::new(Wave::from_sample(&s)));
         self.waves.borrow_mut().insert(path.to_string(), w.clone());
         w
     }
 
-    /// The tones of a sample path, block by block (spec: ui/settings-choices.md "Display: Colorful waveforms
-    /// (2026-10-16)"): analysed once, the first time a waveform is drawn in colour, and kept with the peaks.
+    pub fn display_wave(&self, path: &str) -> Option<Rc<Wave>> {
+        if let Some(w) = self.waves.borrow().get(path) { return w.clone(); }
+        if !self.wave_wait { self.wave_jobs.borrow_mut().request(path, WaveKind::Peaks); }
+        None
+    }
+
     pub fn tones(&self, path: &str) -> Option<Rc<os_dsp::tone::Tones>> {
-        if let Some(t) = self.tones.borrow().get(path) {
-            return t.clone();
+        if let Some(t) = self.tones.borrow().get(path) { return t.clone(); }
+        if !self.wave_wait { self.wave_jobs.borrow_mut().request(path, WaveKind::Tones); }
+        None
+    }
+
+    pub fn fine_wave(&self, path: &str, wave: &Wave) -> Option<Arc<os_engine::sample::Sample>> {
+        if let Some(sample) = wave.fine.borrow().as_ref() { return Some(sample.clone()); }
+        if !self.wave_wait {
+            let mut jobs = self.wave_jobs.borrow_mut();
+            if !jobs.fine_failed.contains(path) { jobs.request(path, WaveKind::Fine); }
         }
-        if self.wave_wait {
-            return None;
+        None
+    }
+
+    pub(crate) fn waveform_busy(&self) -> bool {
+        let jobs = self.wave_jobs.borrow();
+        !jobs.pending.is_empty() || jobs.retry_needed
+    }
+
+    pub(crate) fn clear_waveforms(&self) {
+        self.wave_jobs.borrow_mut().reset();
+        self.waves.borrow_mut().clear();
+        self.tones.borrow_mut().clear();
+    }
+
+    /// A reset reuses the single worker and rejects results for old projects.
+    pub(crate) fn poll_waveforms(&self) -> bool {
+        let mut jobs = self.wave_jobs.borrow_mut();
+        let mut changed = std::mem::take(&mut jobs.retry_needed);
+        for _ in 0..WaveJobs::LIMIT {
+            let Some(w) = &jobs.worker else { break; };
+            let result = match w.rx.try_recv() {
+                Ok(r) => r,
+                Err(mpsc::TryRecvError::Empty) => break,
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    jobs.worker = None;
+                    jobs.pending.clear();
+                    break;
+                }
+            };
+            if result.generation != w.generation.load(Ordering::Acquire) { continue; }
+            jobs.pending.remove(&(result.path.clone(), result.kind));
+            match result.data {
+                WaveData::Peaks(data) => { self.waves.borrow_mut().entry(result.path).or_insert_with(|| data.map(Rc::new)); }
+                WaveData::Tones(data) => { self.tones.borrow_mut().entry(result.path).or_insert_with(|| data.map(Rc::new)); }
+                WaveData::Fine(data) => {
+                    if data.is_none() { jobs.fine_failed.insert(result.path.clone()); }
+                    if let Some(Some(wave)) = self.waves.borrow().get(&result.path) {
+                        *wave.fine.borrow_mut() = data;
+                    }
+                }
+            }
+            changed = true;
         }
-        let file = crate::plugins::resolve_sample(path);
-        let t = os_engine::sample::load_shared(std::path::Path::new(&file))
-            .ok()
-            .map(|s| Rc::new(os_dsp::tone::Tones::analyse_stereo(&s.left, &s.right, s.rate)));
-        self.tones.borrow_mut().insert(path.to_string(), t.clone());
-        t
+        changed
     }
 }
 
@@ -5553,6 +5695,18 @@ pub fn run(app: &mut App, cmd: Cmd) -> Option<String> {
             app.wallpaper_dialog();
             return None;
         }
+        Cmd::WallpaperSelect(path) => {
+            app.set_wallpaper(&path);
+            return None;
+        }
+        Cmd::WallpaperDefault => {
+            app.wallpaper_default();
+            return None;
+        }
+        Cmd::WallpaperOff => {
+            app.wallpaper_off();
+            return None;
+        }
         Cmd::ToolbarPreset(id) => {
             app.toolbar_preset(id);
             return None;
@@ -7310,6 +7464,56 @@ fn fill_cpu(s: &State, key: usize, menu: &mut Popup) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn rack_peak_blocks_match_full_scan() {
+        let sample = os_engine::sample::Sample { rate: 48000,
+            left: (0..400_123).map(|i| ((i * 17 % 997) as f32 - 498.0) / 498.0).collect(),
+            right: (0..400_123).map(|i| ((i * 7 % 839) as f32 - 419.0) / 419.0).collect(),
+        };
+        let wave = super::Wave::from_sample(&sample);
+        for a in (0..wave.peaks.len()).step_by(73) {
+            for n in [0, 1, 17, 63, 64, 65, 1037, wave.peaks.len()] {
+                let b = (a+n).min(wave.peaks.len());
+                let expected = wave.peaks[a..b].iter().copied().fold((0.0f32,0.0f32), |(l,h),(x,y)| (l.min(x),h.max(y)));
+                assert_eq!(wave.range_peaks(a,b), expected);
+            }
+        }
+    }
+    #[test]
+    fn deferred_waveforms_deduplicate_and_ignore_previous_project() {
+        let state = super::PlaylistState::default();
+        let path = std::env::temp_dir().join(format!("skell-deferred-wave-{}.wav", std::process::id()));
+        let audio = vec![0.25f32; 32000];
+        os_engine::wav::write_f32_stereo(&mut std::fs::File::create(&path).unwrap(), 8000, &audio).unwrap();
+        let path = path.to_string_lossy();
+        for _ in 0..100 { assert!(super::defer_waves(|| state.wave(&path)).is_none()); }
+        assert_eq!(state.wave_jobs.borrow().pending.len(), 1);
+        let deadline = std::time::Instant::now()+std::time::Duration::from_secs(5);
+        while state.waveform_busy() && std::time::Instant::now()<deadline {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            state.poll_waveforms();
+        }
+        let wave = state.display_wave(&path).expect("worker returned peaks");
+        assert_eq!(wave.frames, 16000);
+        assert_eq!(wave.peaks[0], (0.25, 0.25));
+        assert!(state.fine_wave(&path, &wave).is_none());
+        assert!(state.tones(&path).is_none());
+        let mut state = state;
+        state.reset();
+        assert!(!state.waveform_busy());
+        assert!(state.waves.borrow().is_empty());
+        assert!(state.tones.borrow().is_empty());
+        assert!(state.display_wave(&path).is_none());
+        let deadline = std::time::Instant::now()+std::time::Duration::from_secs(5);
+        while state.waveform_busy() && std::time::Instant::now()<deadline {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            state.poll_waveforms();
+        }
+        assert!(state.display_wave(&path).is_some());
+        assert!(state.tones.borrow().is_empty());
+        assert!(state.display_wave(&path).unwrap().fine.borrow().is_none());
+        let _=std::fs::remove_file(path.as_ref() as &str);
+    }
     use super::*;
 
     fn app() -> App {

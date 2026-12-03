@@ -666,9 +666,7 @@ fn sequence(
                 let end = ((pixel + 1) * wave.peaks.len() / width)
                     .max(start + 1)
                     .min(wave.peaks.len());
-                let (lo, hi) = wave.peaks[start..end]
-                    .iter()
-                    .fold((0.0f32, 0.0f32), |(lo, hi), &(a, b)| (lo.min(a), hi.max(b)));
+                let (lo, hi) = wave.range_peaks(start, end);
                 ui.c.line(
                     row.x + pixel as f32,
                     row.cy() - hi * row.h * 0.45,

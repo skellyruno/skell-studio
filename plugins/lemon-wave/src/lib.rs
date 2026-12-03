@@ -60,8 +60,8 @@ impl Default for LemonWave {
     }
 }
 impl Plugin for LemonWave {
-    const NAME: &'static str = "ML Wave";
-    const VENDOR: &'static str = "AQUILA";
+    const NAME: &'static str = "Skelly Wave";
+    const VENDOR: &'static str = "Skelly Audio";
     const URL: &'static str = "";
     const EMAIL: &'static str = "";
     const VERSION: &'static str = env!("CARGO_PKG_VERSION");

@@ -241,22 +241,19 @@ pub fn draw_with_default(
 /// Skell Studio's provisional geometric skull mark, drawn natively at any DPI.
 /// This replaces the inherited ML monogram. A final shared SkellCore skull can
 /// replace the geometry without requiring callers to change.
-pub fn logo(cv: &mut Canvas, cx: f32, cy: f32, r: f32, c: Color) {
-    let scale = 2.0 * r / 900.0;
-    let (x, y) = (cx - r, cy - r);
-    let mut head = Glyph::new();
-    head.commands("M 245 95 L 345 35 L 560 35 L 660 95 L 757 240 L 748 440 L 683 562 L 617 611 L 617 744 L 554 796 L 492 756 L 454 796 L 403 756 L 351 796 L 287 747 L 287 611 L 219 560 L 152 438 L 141 240 Z", x, y, scale, None);
-    cv.glyph(c, &head);
-    let mut sockets = Glyph::new();
-    sockets.commands("M 223 319 L 392 333 L 361 464 L 285 483 L 216 425 Z", x, y, scale, None);
-    sockets.commands("M 510 333 L 680 319 L 686 425 L 617 483 L 542 464 Z", x, y, scale, None);
-    sockets.commands("M 450 476 L 498 548 L 402 548 Z", x, y, scale, None);
-    cv.glyph(Color::rgb(0x0a100b), &sockets);
-    let mut teeth = Glyph::new();
-    teeth.commands("M 349 633 L 369 633 L 369 746 L 349 764 Z", x, y, scale, None);
-    teeth.commands("M 444 633 L 464 633 L 464 764 L 444 769 Z", x, y, scale, None);
-    teeth.commands("M 539 633 L 559 633 L 559 764 L 539 746 Z", x, y, scale, None);
-    cv.glyph(Color::rgb(0x0a100b), &teeth);
+/// Owner-approved shared Skell emblem, copied byte-for-byte from
+/// Skell Motion static/skelly-skull.png (blob 9c01d698).
+/// Keep the authored green/alpha values; theme ink must not recolour it.
+pub fn logo(cv: &mut Canvas, cx: f32, cy: f32, r: f32, _c: Color) {
+    thread_local! {
+        static EMBLEM: Option<os_ui::Sprite> =
+            os_ui::Sprite::png(include_bytes!("../assets/skell-emblem.png"));
+    }
+    EMBLEM.with(|emblem| {
+        if let Some(sprite) = emblem.as_ref() {
+            cv.sprite(Rect::new(cx-r, cy-r, 2.0*r, 2.0*r), sprite);
+        }
+    });
 }
 
 #[cfg(test)]

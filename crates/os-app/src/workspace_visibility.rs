@@ -53,7 +53,6 @@ pub(crate) const GROUPS: &[(&str, &[(&str, &str)])] = &[
         ("Tesla shortcut", "visible_tesla"),
         ("Lemon Tape in plugin menus", "visible_plugin-tape"),
         ("Lemon Hall in plugin menus", "visible_plugin-hall"),
-        ("ML Plasma in plugin menus", ml_plasma::VISIBILITY),
         ("Tesla time stretch and pitch shift", "visible_tesla-stretch"),
         ("Tesla audio cleanup / Playlist cleanup action", "visible_tesla-cleanup"),
         ("Update button", "visible_update"),
@@ -163,8 +162,38 @@ pub(crate) fn key(label: &str) -> Option<&'static str> {
         .find_map(|&(name, key)| (label == name).then_some(key))
 }
 
+thread_local! {
+    // Explicit offscreen Debug captures must not change saved visibility.
+    static CAPTURE_DEBUG: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+pub(crate) struct DebugCaptureGuard(bool);
+impl Drop for DebugCaptureGuard {
+    fn drop(&mut self) { CAPTURE_DEBUG.with(|flag| flag.set(self.0)); }
+}
+pub(crate) fn debug_for_capture() -> DebugCaptureGuard {
+    DebugCaptureGuard(CAPTURE_DEBUG.with(|flag| flag.replace(true)))
+}
+
 pub(crate) fn shown(key: &str) -> bool {
-    settings_file::flag(key, key != "visible_settings-debug")
+    (key == "visible_settings-debug" && CAPTURE_DEBUG.with(|flag| flag.get()))
+        || settings_file::flag(key, key != "visible_settings-debug")
+}
+
+#[cfg(test)]
+mod capture_visibility_tests {
+    #[test]
+    fn explicit_debug_capture_does_not_change_saved_visibility() {
+        let key = "visible_settings-debug";
+        crate::settings_file::set_flag(key, false);
+        assert!(!super::shown(key));
+        {
+            let _capture = super::debug_for_capture();
+            assert!(super::shown(key));
+            assert!(!crate::settings_file::flag(key, true));
+        }
+        assert!(!super::shown(key));
+    }
 }
 
 pub(crate) fn toggle(key: &str) {

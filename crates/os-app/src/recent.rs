@@ -33,7 +33,9 @@ fn key(n: usize) -> String {
 
 /// The projects, newest first.
 pub fn list() -> Vec<PathBuf> {
-    (0..KEEP).map_while(|n| crate::settings_file::get(&key(n))).map(PathBuf::from).collect()
+    crate::settings_file::read(|store| {
+        (0..KEEP).map_while(|n| store.get(&key(n)).filter(|v| !v.is_empty()).map(PathBuf::from)).collect()
+    })
 }
 
 /// Keeps `paths` as the list: one write of the settings file.

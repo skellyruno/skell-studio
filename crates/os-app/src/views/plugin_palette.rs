@@ -87,8 +87,9 @@ pub fn paint(ui: &mut Ui, s: &State, _f: &FrameInfo) {
 
     search(ui, s, keys);
     pills(ui, s);
-    list(ui, s);
-    footer(ui, s);
+    let rows = pal::cached_rows(s);
+    list(ui, s, &rows);
+    footer(ui, s, &rows);
     Motion::menu_end(ui.c, draw);
 }
 
@@ -111,7 +112,7 @@ fn search(ui: &mut Ui, s: &State, keys: bool) {
     let tx = field.x + 31.0;
     let room = field.right() - 30.0 - tx;
     if p.query.is_empty() {
-        ui.c.text_clip(f, tx, ty, room, t.text_faint, "Search plugins");
+        ui.c.text_clip(f, tx, ty, room, t.text_dim, "Search plugins");
         if keys {
             ui.c.fill_rect(Rect::new(tx, ty + 2.0, 1.0, lh - 4.0), t.glyph);
         }
@@ -171,7 +172,7 @@ fn pills(ui: &mut Ui, s: &State) {
 }
 
 /// The list (§6.2-6.4): headings, plugin rows with the highlighted one, notes; the scroll bar when it does not fit.
-fn list(ui: &mut Ui, s: &State) {
+fn list(ui: &mut Ui, s: &State, rows: &[Row]) {
     let t = ui.t;
     let lemon = super::lemon(ui);
     let p = &s.palette;
@@ -183,8 +184,7 @@ fn list(ui: &mut Ui, s: &State) {
         ui.c.fill_rect(w.inset(1.0), t.rack_inset);
     }
     ui.hit(w, Action::Palette(PalAct::List), "");
-    let rows = pal::rows(s);
-    let (tops, total) = pal::tops(&rows);
+    let (tops, total) = pal::tops(rows);
     let mut area = rows_rect(s);
     let view = area.h;
     let scroll = p.scroll.min((total - view).max(0.0));
@@ -195,7 +195,7 @@ fn list(ui: &mut Ui, s: &State) {
     }
     ui.c.push_clip(area);
     // The rows go to a new arrangement rather than jump (spec: ui/animations.md §4.3).
-    s.motion.borrow_mut().palette_list(&rows, &tops, scroll, view);
+    s.motion.borrow_mut().palette_list(rows, &tops, scroll, view);
     let gone = s.motion.borrow().list_gone();
     for (row, y, shows) in gone {
         let r = Rect::new(area.x, area.y + y, area.w, row.height());
@@ -206,11 +206,19 @@ fn list(ui: &mut Ui, s: &State) {
     // The rows showing, in order, for their fade at Playful (§4.3).
     let mut showing = 0;
     let mut fading = false;
-    for (i, row) in rows.iter().enumerate() {
+    // When rows are stationary, visit only the viewport. During a transition
+    // retain the original full range so offscreen rows moving into view appear.
+    let (first, end) = if s.motion.borrow().list_moving() {
+        (0, rows.len())
+    } else {
+        let first = tops.partition_point(|&top| top <= scroll).saturating_sub(1);
+        (first, tops.partition_point(|&top| top < scroll + view))
+    };
+    for (i, row) in rows.iter().enumerate().take(end).skip(first) {
         let ry = area.y + tops[i] - scroll;
         let h = row.height();
         let (off, shows) = s.motion.borrow().list_row(row);
-        let there = !(ry + h < area.y || ry > area.bottom());
+        let there = ry + h > area.y && ry < area.bottom();
         if !there && !(ry + off + h >= area.y && ry + off <= area.bottom()) {
             continue;
         }
@@ -219,7 +227,9 @@ fn list(ui: &mut Ui, s: &State) {
         let opens = s.motion.borrow().palette_row(showing);
         showing += 1;
         // It takes clicks at its place from the first frame.
-        let hit = there.then_some((i, place));
+        let visible_place = place.intersect(&area);
+        let hit = (there && visible_place.w > 0.0 && visible_place.h > 0.0)
+            .then_some((i, visible_place));
         if shows < 1.0 {
             let l = ui.c.begin_layer(r, false);
             paint_row(ui, s, row, r, hit);
@@ -291,13 +301,12 @@ fn paint_row(ui: &mut Ui, s: &State, row: &Row, r: Rect, hit: Option<(usize, Rec
 }
 
 /// The footer (§6.2): the count, then Scan, Manage and the browser's Plugin library at the right.
-fn footer(ui: &mut Ui, s: &State) {
+fn footer(ui: &mut Ui, s: &State, rows: &[Row]) {
     let t = ui.t;
     let win = rect(s);
-    let rows = pal::rows(s);
     let cy = win.bottom() - FOOT_H / 2.0 + 1.0;
     let f = Font::new(13);
-    super::strum::label(ui, f, win.x + PAD + 4.0, cy, -1, t.text_dim, &pal::count_text(s, &rows));
+    super::strum::label(ui, f, win.x + PAD + 4.0, cy, -1, t.text_dim, &pal::count_text(s, rows));
     let scanning = s.plugdb.progress.is_some();
     let mut x = win.right() - PAD;
     let lib = Rect::new(x - 28.0, cy - 12.0, 28.0, 24.0);

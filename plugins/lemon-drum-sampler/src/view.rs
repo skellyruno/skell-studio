@@ -239,7 +239,7 @@ pub fn file_name(path: &str) -> &str {
 pub fn paint(c: &mut Canvas, t: &Palette, st: &ViewState, look: &Look, hint: &str) -> Vec<Hit> {
     let mut ui = Ui { c, t, st, hits: Vec::new() };
     ui.c.begin_frame(None);
-    ui.c.clear(plug::BG);
+    lemon::hardware_background(ui.c, Rect::new(0., 0., W as f32, H as f32), lemon::hardware_identity("DRUM SAMPLER"));
     header(&mut ui, hint);
     grid(&mut ui, look);
     let pads = look.state.pads();
@@ -273,13 +273,16 @@ pub fn elide(c: &mut Canvas, f: Font, s: &str, max_w: f32) -> String {
 
 fn header(ui: &mut Ui, hint: &str) {
     // The emblem: the lemon mark and "DRUMS" on one line.
-    let f = Font::condensed(18, 0).bold();
+    let mut f = Font::condensed(18, 0).bold();
     let s: f32 = 6.0;
+    while f.size > 9 && lemon::spaced_width(ui.c, f, "SKELLY DRUMS", 1.0) > LOGO.w - 26.0 {
+        f.size -= 1;
+    }
     let (wl, gap) = (2.2 * s, (s * 1.3).round());
     let x = LOGO.x + 4.0;
     let lh = ui.c.line_height(f);
     lemon::lemon_mark(ui.c, x + wl / 2.0, HEAD_Y, s, brand::MAIN);
-    lemon::spaced(ui.c, f, x + wl + gap, (HEAD_Y - lh / 2.0).round(), plug::WORDMARK, "DRUMS", 3.0);
+    lemon::spaced(ui.c, f, x + wl + gap, (HEAD_Y - lh / 2.0).round(), plug::WORDMARK, "SKELLY DRUMS", 1.0);
     ui.hit(LOGO, Target::Logo);
     for (b, r, label) in [(0, BANK_A, "BANK A"), (1, BANK_B, "BANK B")] {
         let t = Target::Bank(b);
@@ -335,7 +338,7 @@ fn grid(ui: &mut Ui, look: &Look) {
 
 /// A card with its title centred in a band and a line under the band.
 fn titled(ui: &mut Ui, r: Rect, title: &str) {
-    lemon::plug_panel(ui.c, r);
+    lemon::hardware_panel(ui.c, r, lemon::hardware_identity("DRUM SAMPLER"));
     ui.c.fill_rect(Rect::new(r.x + 1.0, r.y + BAND, r.w - 2.0, 1.0), plug::PANEL_LINE);
     ui.c.text_center(SMALL.bold(), Rect::new(r.x, r.y, r.w, BAND), plug::DIM, title);
 }
@@ -364,7 +367,7 @@ fn knob(ui: &mut Ui, cx: f32, cy: f32, f: Field, v: Option<i32>, caption: &str) 
     kst.disabled = v.is_none();
     let (lo, hi) = f.range();
     let norm = v.map_or(0.0, |v| (v.clamp(lo, hi) - lo) as f32 / (hi - lo) as f32);
-    lemon::dial(ui.c, cx, cy, KNOB_R, 2.8, norm, f.bipolar(), brand::MAIN, kst);
+    lemon::hardware_dial(ui.c, cx, cy, KNOB_R, 2.8, norm, f.bipolar(), brand::MAIN, kst, lemon::hardware_identity("DRUM SAMPLER"));
     inst::caption(ui.c, ui.t, cx, cy + KNOB_R + 8.0, caption, v.is_none());
     ui.hit(hr, t);
 }

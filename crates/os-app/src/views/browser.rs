@@ -224,9 +224,9 @@ pub fn rows(s: &State) -> Vec<Row> {
     if matches!(s.browser_tab,0|3) && opt(s,OPT_SINGLE_FOLDER) {
         if let Some(folder)=&s.browser_single_folder {
             let mut shallow=Vec::new();
-            disk_rows(s,folder,&disk_key(folder),0,&mut shallow);
-            shallow.retain(|r|r.depth==0);
-            for r in &mut shallow {if r.open.is_some(){r.open=Some(false);}}
+            // Single-folder view never needs children of expanded subfolders,
+            // especially while a query makes every node appear expanded.
+            disk_rows_mode(s,folder,&disk_key(folder),0,&mut shallow,false);
             let q=s.browser_search.to_lowercase();
             if !q.is_empty(){shallow.retain(|r|r.label.to_lowercase().contains(&q));}
             if let Some(parent)=folder.parent(){shallow.insert(0,Row{key:format!("single:up:{}",parent.display()),depth:0,label:".. (Parent folder)".into(),icon:Icon::Folder,cat:FOLDER,open:Some(false),bright:true,item:Item::None,path:Some(parent.into())});}
@@ -286,6 +286,8 @@ pub fn rows(s: &State) -> Vec<Row> {
     let query = s.browser_search.to_lowercase();
     let data = index.data.lock().unwrap();
     let mut result:Vec<_>=data.rows.iter().filter(|r|matches(s,r,&query)).cloned().collect();
+    drop(data);
+    drop(index);
     if s.browser_tab==0 && opt(s,OPT_TREE_PLUGINS) {
         let mut plugins=Vec::new();plugin_rows(s,"0:Plugin database",1,&mut plugins);
         result.extend(plugins.into_iter().filter(|r|matches!(r.item,Item::Generator(_)|Item::Effect(_))&&r.label.to_lowercase().contains(&query)).map(|mut r|{r.depth=0;r}));
@@ -458,14 +460,18 @@ pub fn file_icon(name: &str) -> Icon {
 
 /// Rows of an opened disk folder: its subfolders (recursing into opened ones), then its files.
 fn disk_rows(s: &State, dir: &Path, key: &str, depth: u8, out: &mut Vec<Row>) {
+    disk_rows_mode(s, dir, key, depth, out, true);
+}
+
+fn disk_rows_mode(s: &State, dir: &Path, key: &str, depth: u8, out: &mut Vec<Row>, recursive: bool) {
     for e in list_dir(s, dir).iter() {
         let k = format!("{key}/{}", e.name);
         if e.dir {
-            let open = is_open(s, &k);
+            let open = recursive && is_open(s, &k);
             let icon = if open { Icon::FolderOpen } else { Icon::Folder };
             out.push(Row { key: k.clone(), depth, label: e.name.clone(), icon, cat: FOLDER, open: Some(open), bright: open, item: Item::None, path: Some(e.path.clone()) });
             if open {
-                disk_rows(s, &e.path, &k, depth.saturating_add(1), out);
+                disk_rows_mode(s, &e.path, &k, depth.saturating_add(1), out, true);
             }
         } else {
             let icon = file_icon(&e.name);
@@ -1126,6 +1132,22 @@ mod tests {
         assert_eq!(samples_root(),os_paths::user_dir().unwrap().join("Samples"));
         crate::prefs::set_text("browser_samples_root", "D:/My Samples");
         assert_eq!(samples_root(),PathBuf::from("D:/My Samples"));
+    }
+
+    #[test]
+    fn single_folder_search_does_not_visit_descendants() {
+        let dir = std::env::temp_dir().join(format!("skell-shallow-browser-{}", std::process::id()));
+        let child = dir.join("child");
+        std::fs::create_dir_all(&child).unwrap();
+        std::fs::write(child.join("sample.wav"), []).unwrap();
+        let mut app = crate::app::App::new(None);
+        app.state.browser_search = "sample".into();
+        let mut out = Vec::new();
+        disk_rows_mode(&app.state, &dir, &disk_key(&dir), 0, &mut out, false);
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].open, Some(false));
+        assert!(!app.state.browser_dirs.borrow().contains_key(&child));
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     /// File dates read in the local time zone on every platform (spec §6): within a day of the UTC date.

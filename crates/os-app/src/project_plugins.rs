@@ -22,7 +22,7 @@ use crate::plugins::{format_name, fx_of, Available, Plugins};
 
 /// A plugin compiled into Lemon Studio (its library is this program).
 pub fn is_builtin(d: &Descriptor) -> bool {
-    ml_plasma::is_builtin(d) || std::env::current_exe().is_ok_and(|exe| exe == d.path)
+    std::env::current_exe().is_ok_and(|exe| exe == d.path)
 }
 
 #[cfg(test)]
@@ -64,14 +64,14 @@ pub fn is_wrapped(d: &Descriptor) -> bool {
     if WRAP_BUILTINS.with(|w| w.get()) {
         return matches!(d.format, Format::Clap | Format::Vst3 | Format::Vst2);
     }
-    matches!(d.format, Format::Clap | Format::Vst3 | Format::Vst2) && (!is_builtin(d) || matches!(d.name.as_str(),"ML Chop"|"ML Wave"|"ML Plasma") || crate::plugins::LINKED_EFFECTS.contains(&d.name.as_str()))
+    matches!(d.format, Format::Clap | Format::Vst3 | Format::Vst2) && (!is_builtin(d) || matches!(d.name.as_str(),"ML Chop"|"ML Wave") || crate::plugins::LINKED_EFFECTS.contains(&d.name.as_str()))
 }
 
 /// The project-file identity of a hosted plugin with its saved state. A built-in effect with no file plugin of its own
 /// (`plugins::LINKED_EFFECTS`) names its CLAP bundle in the per-user CLAP folder, where `bundle-plugins --install` puts
 /// it: the wrapper takes the format from the file's extension, and another host can find the bundle there.
 pub fn plugin_ref(d: &Descriptor, state: Vec<u8>) -> PluginRef {
-    let path = if is_builtin(d) && (matches!(d.name.as_str(),"ML Chop"|"ML Wave"|"ML Plasma") || crate::plugins::LINKED_EFFECTS.contains(&d.name.as_str())) {
+    let path = if is_builtin(d) && (matches!(d.name.as_str(),"ML Chop"|"ML Wave") || crate::plugins::LINKED_EFFECTS.contains(&d.name.as_str())) {
         let file = format!("{}.clap", d.name);
         os_clap::standard_dirs().into_iter().next().map_or_else(|| file.clone().into(), |dir| dir.join(&file))
     } else {
@@ -316,7 +316,8 @@ pub fn find(list: &[Available], r: &PluginRef) -> Option<usize> {
 fn app_requires_substitute_approval(report:&crate::import_report::Report,other:&Option<String>)->bool {report.source.is_some()&&!report.approved&&other.is_some()}
 
 fn same_plugin_name(d: &Descriptor, saved: &str) -> bool {
-    d.name == saved || (is_builtin(d) && d.name == crate::plugins::canonical_name(saved))
+    d.name == saved || (crate::plugins::is_stock_brand(d)
+        && crate::plugins::canonical_name(&d.name) == crate::plugins::canonical_name(saved))
 }
 
 
@@ -1404,104 +1405,23 @@ mod tests {
         assert_eq!(find(&list, &r), None);
     }
     #[test]
-    fn ml_plasma_project_identity_survives_updates_and_hidden_menus() {
-        let list = crate::plugins::builtin();
-        let index = list.iter().position(|a| a.desc.id == ml_plasma::ID).unwrap();
-        let descriptor = &list[index].desc;
-        assert!(is_builtin(descriptor));
-        assert!(is_wrapped(descriptor));
-        let mut reference = plugin_ref(descriptor, vec![11, 22, 33]);
-        assert!(reference.path.ends_with("ML Plasma.clap"));
-        assert!(!reference.path.contains("Builtin Plugins"), "version hashes do not enter portable project paths");
-        reference.path = "/another-computer/ML Plasma.clap".into();
-        crate::settings_file::set_flag(ml_plasma::VISIBILITY, false);
-        assert_eq!(find(&list, &reference), Some(index));
-        assert!(switched_format(descriptor, &reference).is_none());
-        assert!(substitute_notice(descriptor, &reference).is_none());
-        let roundtrip = os_flp::wrapper::decode(&os_flp::wrapper::encode(None, &reference)).unwrap();
-        assert_eq!(roundtrip.state, reference.state);
-        crate::settings_file::set_flag(ml_plasma::VISIBILITY, true);
-    }
-
-    // Runs against a separately compiled native editor fixture; the shipping DLL
-    // contains no editor-test entry point. No windows or audio devices are used.
-    #[cfg(windows)]
-    #[test]
-    #[ignore = "requires ML_PLASMA_EDITOR_TEST_LIBRARY from the native fixture target"]
-    fn ml_plasma_editor_state_changes_prompt_before_close() {
-        let path = std::path::PathBuf::from(std::env::var_os("ML_PLASMA_EDITOR_TEST_LIBRARY")
-            .expect("build ml_plasma_editor_fixture and set its path"));
-        // SAFETY: the explicitly supplied fixture is built from our native test target.
-        let module = unsafe { os_host::load_module(&path) }.unwrap();
-        let edit = unsafe { *module.get::<unsafe extern "C" fn(i32) -> bool>(b"ml_plasma_editor_test_edit\0").unwrap() };
-        let library = os_clap::Library::load(&path).unwrap();
-        let descriptor = library.plugins[0].clone();
-        let mut app = App::new(None);
-        app.plugins = Plugins::default();
-        app.plugins.available.push(crate::plugins::Available { lib: library, desc: descriptor });
-        let row = crate::app::add_plugin_channel(&mut app.state.project, ml_plasma::NAME);
-        app.plugins.create(row, 0).unwrap();
-        app.state.hosted_rows.push(row);
-        assert!(unsafe { edit(0) }, "seed an already saved custom wavetable");
-        app.plugins.hosted[&row].plugin.lock().unwrap().idle();
-        app.params_tick();
-        let dir = os_paths::user_dir().unwrap().join(format!("plasma-editor-regression-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let file = dir.join("Saved.lmn");
-        app.save_to(file.clone());
-        assert!(file.exists());
-        assert!(!app.unsaved(), "the starting project is saved");
-        let state = || app.plugins.hosted[&row].plugin.lock().unwrap().save_state().unwrap();
-        let before: serde_json::Value = serde_json::from_slice(&state()).unwrap();
-        assert!(unsafe { edit(1) }, "edit an existing custom table without changing parameters");
-        let after: serde_json::Value = serde_json::from_slice(&state()).unwrap();
-        assert_eq!(before["plugin"]["params"], after["plugin"]["params"]);
-        assert_ne!(before["plugin"]["data"], after["plugin"]["data"]);
-        assert!(app.plugins.hosted[&row].plugin.lock().unwrap().take_param_events().is_empty(),
-            "this edit can only reach the host through state.mark_dirty");
-        app.params_tick();
-        assert!(app.unsaved(), "an editor-only asset edit dirties a saved ML project");
-        crate::dialog::fake::live(true);
-        app.ask_discard("closing", crate::dialog::Next::Close);
-        assert!(app.modal_open() && !app.want_exit, "closing asks to save the table edit");
-        assert!(app.top_message().unwrap().1.contains("Save the changes"));
-        app.state.dialogs.clear();
-        crate::dialog::fake::live(false);
-        app.save_to(file.clone());
-        app.plugins.hosted[&row].plugin.lock().unwrap().idle();
-        app.params_tick();
-        assert!(!app.unsaved(), "saving the asset does not echo a late dirty event");
-        let saved = app.plugins.hosted[&row].plugin.lock().unwrap().save_state().unwrap();
-        for command in [2, 3, 4] { // bulk (>8 parameters), Undo, Redo
-            assert!(unsafe { edit(command) });
-            app.plugins.hosted[&row].plugin.lock().unwrap().idle();
-            app.params_tick();
-            assert!(app.unsaved(), "editor command {command} must dirty the project even via a rescan");
-            app.save_to(file.clone());
-            app.params_tick();
-            assert!(!app.unsaved());
-        }
-        {
-            let mut plugin = app.plugins.hosted[&row].plugin.lock().unwrap();
-            assert!(plugin.load_state(&saved));
-            plugin.idle();
-        }
-        assert!(unsafe { edit(5) }); // idle without an edit, after host state restoration
-        app.params_tick();
-        assert!(!app.unsaved(), "host state loading and idle do not masquerade as editor edits");
-        {
-            let mut plugin = app.plugins.hosted[&row].plugin.lock().unwrap();
-            let volume = (0..plugin.param_count()).filter_map(|i| plugin.param_info(i))
-                .find(|p| p.name == "Main Volume").unwrap().id;
-            assert!(plugin.set_param(volume, 0.41));
-            plugin.idle();
-        }
-        assert!(unsafe { edit(5) });
-        assert!(!app.plugins.hosted[&row].plugin.lock().unwrap().take_state_changed(),
-            "host automation must not echo state.mark_dirty");
-        assert!(unsafe { edit(1) });
-        app.params_tick();
-        assert!(app.unsaved(), "asset editing still notifies after host automation");
+    fn retired_plasma_project_keeps_original_wrapper_bytes() {
+        let mut project = crate::app::test_project();
+        let row = crate::app::add_plugin_channel(&mut project, "ML Plasma");
+        let reference = PluginRef {
+            format: "clap".into(), id: String::new(), name: "ML Plasma".into(), vendor: "AQUILA".into(),
+            path: "/another-computer/ML Plasma.clap".into(), state: vec![11, 22, 33, 0, 255],
+        };
+        let bytes = wrapper::encode(None, &reference);
+        project.channels[row].plugin = Some(WRAPPER.into());
+        project.channels[row].plugin_state = Some(bytes.clone());
+        let plugins = Plugins::builtins();
+        assert_eq!(find(&plugins.available, &reference), None);
+        store_hosted(&mut project, &plugins).unwrap();
+        assert_eq!(project.channels[row].plugin_state.as_deref(), Some(bytes.as_slice()));
+        let saved = wrapped_channel(&project.channels[row]).unwrap();
+        assert_eq!(saved.name, reference.name);
+        assert_eq!(saved.state, reference.state);
     }
 
 }

@@ -593,7 +593,7 @@ impl Logic {
     }
 
     pub fn paint(&mut self, c: &mut os_ui::Canvas) {
-        c.clear(plug::BG);
+        os_ui::kit::lemon::hardware_background(c, os_ui::Rect::new(0., 0., view::W as f32, view::H as f32), os_ui::kit::lemon::hardware_identity("DROP"));
         let held = self.held();
         display::paint(c, &self.st, &self.an, view::DISPLAY, Pointer { at: self.ptr, held });
         view::paint_panel(c, &self.st, &self.ui());

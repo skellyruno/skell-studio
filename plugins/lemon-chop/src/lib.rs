@@ -404,8 +404,8 @@ impl LemonChop {
     }
 }
 impl Plugin for LemonChop {
-    const NAME: &'static str = "ML Chop";
-    const VENDOR: &'static str = "AQUILA";
+    const NAME: &'static str = "Skelly Chop";
+    const VENDOR: &'static str = "Skelly Audio";
     const URL: &'static str = "";
     const EMAIL: &'static str = "";
     const VERSION: &'static str = env!("CARGO_PKG_VERSION");

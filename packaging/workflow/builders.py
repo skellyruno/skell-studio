@@ -12,10 +12,6 @@ def environment(config,platform):
     env['CARGO_TARGET_DIR']=str(Path(config['cache'])/platform)
     env['LEMON_MASTER_BUNDLE']=config['engines'][platform]['bundle']
     env['LEMON_JUCE_SOURCE']=config['juce_source']
-    if bundle := config.get('plasma_bundles', {}).get(platform):
-        target = {'windows': 'WINDOWS_X86_64', 'linux': 'LINUX_X86_64',
-                  'mac-arm64': 'MACOS_AARCH64', 'mac-x86_64': 'MACOS_X86_64'}[platform]
-        env['ML_PLASMA_BUNDLE_' + target] = bundle
     if platform.startswith('mac-'):
         env.update(LEMON_MAC_ARCH=platform[4:],LEMON_PIPELINE='1')
         env['PATH']=str(Path.home()/'.cargo/bin')+os.pathsep+str(Path.home()/'.lemon-studio-release/tools/bin')+os.pathsep+env.get('PATH','')

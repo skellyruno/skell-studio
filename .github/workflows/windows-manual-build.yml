@@ -1,7 +1,9 @@
 name: Windows DAW - engineering executable
 on:
   push:
-    branches: [main, feature/windows-release-exe-trigger-20261120, feature/skell-release-candidate-20261121]
+    # The release-candidate PR preview already publishes an optimized EXE.
+    # Full engineering builds remain available manually and on main.
+    branches: [main, feature/windows-release-exe-trigger-20261120]
     paths:
       - ".github/workflows/windows-manual-build.yml"
       - "Cargo.toml"

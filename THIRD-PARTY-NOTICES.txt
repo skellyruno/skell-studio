@@ -3,9 +3,11 @@ ML Plasma — Gridline / Plasma
 Gridline and Plasma by lolitemaultes, GNU GPL v3 (GPL-3.0-only).
 Source: https://github.com/lolitemaultes/Gridline
 Pinned revision: 5ed1fa53f52df0009d2c6294a5e0b6e6861dba35.
-ML adaptation source and original licence texts: plugins/ml-plasma/vendor/gridline.
+Historical notice: ML Plasma is no longer distributed with the active Skell Studio source tree.
+The complete retired adaptation and original licence texts remain available at:
+https://github.com/skellyruno/skell-studio/tree/9dd00d4a36c5a5d69d9498582a11f4ce71d74487/plugins/ml-plasma/vendor/gridline
 ML modifications: separate plugin identity, editor branding/palette and stock embedding.
-The complete matching native source is included in the ML Studio source distribution.
+The corresponding native source for historical ML Studio builds is preserved at the pinned revision above.
 The embedded payload also carries Gridline's GPL and its vendored dependency notices,
 including Dear ImGui (MIT), CLAP (MIT), SDL2 (zlib), Inter (OFL), JetBrains Mono (OFL),
 Signalsmith (MIT), Rubber Band (GPL), Lua (MIT), and the other original licence texts.

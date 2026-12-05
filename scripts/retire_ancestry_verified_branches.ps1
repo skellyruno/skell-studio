@@ -18,7 +18,7 @@ if ($Apply -and -not $ConfirmArchiveAndRetire) {
     throw "Refusing destructive branch operations without -ConfirmArchiveAndRetire"
 }
 
-# This is the exact SHA inventory observed 2026-11-22 before reconciliation.
+# Exact SHA inventory from the 2026-11-22 and 2026-12-01 reconciliations.
 # Do not silently add arbitrary branches, change these tips, or use a wildcard.
 $verified = [ordered]@{
     "feature/skell-beat-curves-midi-20261121" = "ec933330aae4bb8a074b163e975fdc730ffda3c5"
@@ -28,6 +28,9 @@ $verified = [ordered]@{
     "feature/skell-lynx-reeverb2-in-place-20261121" = "64f9e34feb423bf8132577459cf6f5bb0710727a"
     "feature/skell-small-fx-skull-branding-20261121" = "3f8c5268c48a7005a26311b898bfd45dd5d49d82"
     "dev/skell-smooth-ui-branding-20261122" = "bace2eeaeff2520932d61ca59a6ec39c6289c2e9"
+    "dev/skell-waveform-performance-20261201" = "e215efa9845b8eb07c59801ce68472d20df443cf"
+    "dev/skell-mpe-realtime-buffer-reuse-20261201" = "056dfb550120336bd6a6fd3ddab4309a582de4bb"
+    "dev/skell-unified-green-toolbar-20261201" = "9dd00d4a36c5a5d69d9498582a11f4ce71d74487"
 }
 
 Write-Host "Inspecting remote branch refs. Apply=$Apply"

@@ -105,6 +105,7 @@ jobs:
           "Commit: $actual" | Set-Content target/skell-preview/EXPERIMENTAL_BUILD.txt
           "Optimized experimental executable: compiled and renderer smoke-tested; full regression gates and physical audio testing are separate." | Add-Content target/skell-preview/EXPERIMENTAL_BUILD.txt
       - name: Upload newest experimental executable before extended validation
+        if: ${{ github.event_name != 'pull_request' || github.event.pull_request.number != 22 }}
         uses: actions/upload-artifact@v4
         with:
           name: SkellStudio-Windows-Experimental-Engine
@@ -205,6 +206,7 @@ jobs:
           if ($actual -ne $env:SKELL_SOURCE_SHA) { throw "Wrong UI capture source revision" }
           "Commit: $actual" | Add-Content captures/CAPTURE_MANIFEST.txt
       - name: Upload executable and native UI screenshots
+        if: ${{ github.event_name != 'pull_request' || github.event.pull_request.number != 22 }}
         uses: actions/upload-artifact@v4
         with:
           name: SkellStudio-Windows-Fast-Preview-With-UI

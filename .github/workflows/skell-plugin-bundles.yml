@@ -103,7 +103,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Drum sampler editor capture failed" }
 
       - name: Upload native Skell plugin editor captures
-        if: always()
+        if: ${{ always() && (github.event_name != 'pull_request' || github.event.pull_request.number != 22) }}
         uses: actions/upload-artifact@v4
         with:
           name: SkellStudio-Native-Plugin-Editor-Captures
@@ -182,7 +182,7 @@ jobs:
             throw "External VST3 validation failures ($($failures.Count)/33): $($failures -join ', ')"
           }
       - name: Upload external VST3 validator reports
-        if: always()
+        if: ${{ always() && (github.event_name != 'pull_request' || github.event.pull_request.number != 22) }}
         uses: actions/upload-artifact@v4
         with:
           name: SkellStudio-External-VST3-Validator-Reports
@@ -278,6 +278,7 @@ jobs:
           Write-Host "Manifest generated: $($modules.Count) VST3 modules from $env:SKELL_SOURCE_SHA"
 
       - name: Upload Windows VST3 plugin suite
+        if: ${{ github.event_name != 'pull_request' || github.event.pull_request.number != 22 }}
         uses: actions/upload-artifact@v4
         with:
           name: SkellStudio-Windows-x64-VST3-Plugin-Suite

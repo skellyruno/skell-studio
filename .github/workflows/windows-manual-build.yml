@@ -80,6 +80,7 @@ jobs:
           ) | Set-Content -Path "target/release/BUILD_MANIFEST.txt" -Encoding utf8
           Get-Content "target/release/BUILD_MANIFEST.txt"
       - name: Upload Windows x64 EXE, checksum and manifest
+        if: ${{ github.event_name != 'push' || github.ref != 'refs/heads/feature/skell-release-candidate-20261121' }}
         uses: actions/upload-artifact@v4
         with:
           name: SkellStudio-Windows-x64-Engineering-EXE

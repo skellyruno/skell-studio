@@ -185,6 +185,17 @@ jobs:
         run: |
           cargo test --locked -p os-app --bin skell-studio plugin_ui_lock_respects_budget_when_idle_meter_is_stale -- --nocapture
           if ($LASTEXITCODE -ne 0) { throw "Hosted plug-in lock deadline regression" }
+      - name: Protect existing channel exports when hosted state capture fails
+        shell: pwsh
+        run: |
+          $test = 'channel_states::tests::hosted_channel_state_is_captured_or_save_is_refused'
+          $output = cargo test --locked -p os-app --bin skell-studio $test -- --exact --nocapture
+          $exitCode = $LASTEXITCODE
+          $output | ForEach-Object { Write-Host $_ }
+          if ($exitCode -ne 0) { throw 'Hosted channel state export regression failed' }
+          if (-not ($output -match ('^test ' + [regex]::Escape($test) + ' \.\.\. ok\s*$'))) {
+            throw 'Expected hosted channel state export regression did not run and pass'
+          }
       - name: Verify prepared note rules and isolated Debug capture visibility
         shell: pwsh
         run: |

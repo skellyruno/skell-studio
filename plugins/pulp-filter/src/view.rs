@@ -264,7 +264,7 @@ impl Ui<'_> {
 pub fn paint(c: &mut Canvas, m: &Model, st: &ViewState, hint: &str) -> Vec<Hit> {
     let mut ui = Ui { c, m, st, hits: Vec::new() };
     ui.c.begin_frame(None);
-    ui.c.clear(BG);
+    lemon::hardware_background(ui.c, Rect::new(0., 0., W as f32, H as f32), lemon::hardware_identity("PULP"));
     if st.info {
         info(&mut ui);
         return ui.hits;
@@ -280,7 +280,7 @@ pub fn paint(c: &mut Canvas, m: &Model, st: &ViewState, hint: &str) -> Vec<Hit> 
 // Widgets
 
 fn panel(ui: &mut Ui, r: Rect) {
-    lemon::plug_panel(ui.c, r);
+    lemon::hardware_panel(ui.c, r, lemon::hardware_identity("PULP"));
 }
 
 /// A card with its title centred in a header band and a line under the band.
@@ -302,20 +302,20 @@ fn band_switch(ui: &mut Ui, r: Rect, t: Target, on: bool, label: &str) {
     ui.hit(hr, t);
 }
 
-/// The lemon mark and "ML PULP FILTER" in the wordmark's grey condensed caps (the citrus line's emblem, as Citrus and
+/// The lemon mark and "SKELLY PULP FILTER" in the wordmark's grey condensed caps (the citrus line's emblem, as Citrus and
 /// Tesla have it), from `x` or centred on it, on the line `cy`; `s` = the lemon's half length. Returns its rect.
 fn emblem(ui: &mut Ui, x: f32, cy: f32, centred: bool, f: Font, s: f32) -> Rect {
     let mut f = f;
     let track = if centred { 3. } else { 1. };
-    while !centred && f.size > 10 && lemon::spaced_width(ui.c, f, "ML PULP FILTER", track) + 3.5*s > LOGO.w - 8. { f.size -= 1; }
-    let wn = lemon::spaced_width(ui.c, f, "ML PULP FILTER", track);
+    while !centred && f.size > 10 && lemon::spaced_width(ui.c, f, "SKELLY PULP FILTER", track) + 3.5*s > LOGO.w - 8. { f.size -= 1; }
+    let wn = lemon::spaced_width(ui.c, f, "SKELLY PULP FILTER", track);
     // The tilted lemon's width with its nubs, and the space before the name.
     let (wl, gap) = (2.2 * s, (s * 1.3).round());
     let w = wl + gap + wn;
     let x = if centred { (x - w / 2.0).round() } else { x };
     let lh = ui.c.line_height(f);
     lemon::lemon_mark(ui.c, x + wl / 2.0, cy, s, brand::MAIN);
-    lemon::spaced(ui.c, f, x + wl + gap, (cy - lh / 2.0).round(), plug::WORDMARK, "ML PULP FILTER", track);
+    lemon::spaced(ui.c, f, x + wl + gap, (cy - lh / 2.0).round(), plug::WORDMARK, "SKELLY PULP FILTER", track);
     Rect::new(x, cy - lh / 2.0, w, lh)
 }
 
@@ -325,14 +325,14 @@ fn knob(ui: &mut Ui, k: Option<usize>, cx: f32, cy: f32, r: f32, label: &str, ca
     let hr = Rect::new(cx - r - 2.0, cy - r - 2.0, 2.0 * r + 4.0, 2.0 * r + 4.0);
     let w = (r * 0.2).clamp(1.8, 3.2);
     let Some(k) = k else {
-        lemon::dial(ui.c, cx, cy, r, w, 0.0, false, ACCENT, Look { disabled: true, ..Look::default() });
+        lemon::hardware_dial(ui.c, cx, cy, r, w, 0.0, false, ACCENT, Look { disabled: true, ..Look::default() }, lemon::hardware_identity("PULP"));
         ui.label(SMALL, cx, cap_y, OFF, label);
         return;
     };
     let t = Target::Knob(k);
     let look = Look::hover(ui.hot(hr, &t));
     let v = ctl::shown(ui.m.st, k);
-    lemon::dial(ui.c, cx, cy, r, w, ctl::norm(k, v), ctl::bipolar(k), ACCENT, look);
+    lemon::hardware_dial(ui.c, cx, cy, r, w, ctl::norm(k, v), ctl::bipolar(k), ACCENT, look, lemon::hardware_identity("PULP"));
     if !label.is_empty() {
         ui.label(SMALL, cx, cap_y, DIM, label);
     }
@@ -999,7 +999,7 @@ fn info(ui: &mut Ui) {
     let mid = emblem(ui, w / 2.0, h / 2.0 - 45.0, true, Font::condensed(32, 0).bold(), 9.0);
     let v = format!("Version {}", ui.m.version);
     ui.c.text_center(LABEL, Rect::new(0.0, mid.bottom() + 8.0, w, 16.0), DIM, &v);
-    ui.c.text_center(LABEL, Rect::new(0.0, mid.bottom() + 26.0, w, 16.0), DIM, "AQUILA's pattern-controlled multi-filter");
+    ui.c.text_center(LABEL, Rect::new(0.0, mid.bottom() + 26.0, w, 16.0), DIM, "Skelly Audio's pattern-controlled multi-filter");
     ui.c.text_center(SMALL, Rect::new(0.0, h - 30.0, w, 16.0), FAINT, "Click to return");
     ui.hit(Rect::new(0.0, 0.0, w, h), Target::Cover);
 }

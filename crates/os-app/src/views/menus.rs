@@ -496,11 +496,16 @@ pub(super) fn modern_bar(c: &mut os_ui::Canvas) -> (Font, [(&'static str, f32, f
     });
     const ROOM: f32 = 278.0;
     const MIN_GAP: f32 = 7.0;
-    let (font, widths, total) = (9..=14).rev().map(|size| {
-        let font = Font::new(size);
+    let neon = crate::settings_file::flag("skell_neon_toolbar", true);
+    // Narrow Cuprum-like lettering is much closer to Skell's FL reference.
+    // Measure all translated names instead of hardcoding clickable widths.
+    let minimum = if neon { 13 } else { 9 };
+    let maximum = if neon { 18 } else { 14 };
+    let (font, widths, total) = (minimum..=maximum).rev().map(|size| {
+        let font = if neon { Font::condensed(size, 5) } else { Font::new(size) };
         let widths = titles.map(|title| c.text_width(font, title).ceil());
         (font, widths, widths.iter().sum::<f32>())
-    }).find(|(font, _, total)| *total + MIN_GAP * 7.0 <= ROOM || font.size == 9).unwrap();
+    }).find(|(font, _, total)| *total + MIN_GAP * 7.0 <= ROOM || font.size == minimum).unwrap();
     let gap = ((ROOM - total) / 7.0).clamp(MIN_GAP, 12.0);
     let mut x = 10.0;
     let items = std::array::from_fn(|i| {
@@ -912,6 +917,25 @@ pub(crate) fn default_organized_items(s:&State,menu:usize,catalog:bool)->Vec<cra
 }
 
 // Row heights follow the display scale like FL's popup menus (spec: ui/ui-scaling.md §2).
+/// Water-fill the available width: keep short columns intact, cap the rest.
+fn fit_dropdown_columns(widths: &mut [f32], available: f32) {
+    if widths.is_empty() || widths.iter().sum::<f32>() <= available { return; }
+    let mut remaining = available;
+    let mut count = widths.len();
+    let mut sorted = widths.to_vec();
+    sorted.sort_by(f32::total_cmp);
+    for width in sorted {
+        let share = remaining / count as f32;
+        if width >= share {
+            for w in widths { *w = w.min(share); }
+            return;
+        }
+        remaining -= width;
+        count -= 1;
+        if count == 0 { return; }
+    }
+}
+
 fn row_h(m: &os_ui::kit::menu::Metrics, it: &Item) -> f32 {
     match it.kind {
         Kind::Item => m.row,
@@ -925,7 +949,7 @@ fn row_h(m: &os_ui::kit::menu::Metrics, it: &Item) -> f32 {
 pub fn paint_dropdown(ui: &mut Ui, s: &State, menu: usize, k: f32) {
     if s.menu_sub.is_none()&&s.playlist.popup.is_some(){return;}
     let Some(m) = MENUS.get(menu) else { return };
-    let x0 = if super::lemon(ui) && !s.vintage_2005 {
+    let x0 = if (super::lemon(ui) || crate::settings_file::flag("skell_neon_toolbar", true)) && !s.vintage_2005 {
         // The dropdown is painted at popup scale, but its anchor uses toolbar font metrics.
         let old = ui.c.rescale(ui.c.scale / k * super::band_k(s));
         let start = modern_bar(ui.c).1[menu].1;
@@ -975,6 +999,10 @@ pub fn paint_dropdown(ui: &mut Ui, s: &State, menu: usize, k: f32) {
         col_ws.push(need.ceil());
     }
 
+    // Cap unusually long recent-project and pattern names without letting
+    // a single oversized column consume the other menu columns.
+    let room = (s.screen.0 / k - 2.0 * border).max(1.0);
+    fit_dropdown_columns(&mut col_ws, room);
     let width: f32 = col_ws.iter().sum::<f32>() + border * 2.0;
     let col_h = |items: &[Item]| items.iter().filter(|it| in_menu(s, menu, it)).map(|it| row_h(&mt, it)).sum::<f32>();
     let body_h = m
@@ -1174,13 +1202,20 @@ fn row_text(ui: &mut Ui, rr: Rect, label: &str, key: &str, sub: bool, ok: bool, 
     let color = if ok { t.menu_pop_text } else { t.menu_pop_dim };
     let label_y = os_ui::kit::menu::app_row_text_y(ui.c, t, rr, font, 2.0);
     let color = color.with_alpha((f32::from(color.a) * caption.1) as u8);
-    ui.c.text_clip(font, rr.x + 20.0 - caption.0, label_y, rr.w - 24.0, color, label);
     let right = rr.right() - if sub { 16.0 } else { 8.0 };
+    let key_font = os_ui::kit::menu::app_shortcut_font(t, font);
+    let key_w = if key.is_empty() { 0.0 } else { ui.c.text_width(key_font, key).min(rr.w * 0.4) };
+    let left = rr.x + 20.0;
+    let label_room = (right - key_w - 6.0 - left).max(0.0);
+    ui.c.push_clip(Rect::new(left, rr.y, label_room, rr.h));
+    ui.c.text(font, left - caption.0, label_y, color, label);
+    ui.c.pop_clip();
     if !key.is_empty() {
         let sc = if ok { t.menu_pop_shortcut } else { t.menu_pop_dim.mix(t.menu_pop, 0.35) };
-        let key_font = os_ui::kit::menu::app_shortcut_font(t, font);
         let key_y = os_ui::kit::menu::app_row_text_y(ui.c, t, rr, key_font, 3.0);
+        ui.c.push_clip(Rect::new(right - key_w, rr.y, key_w, rr.h));
         ui.c.text_right(key_font, right, key_y, sc, key);
+        ui.c.pop_clip();
     }
     if sub {
         let ax = rr.right() - 11.0;
@@ -1228,6 +1263,16 @@ fn paint_recent(ui: &mut Ui, s: &State, rows: &[Recent], at: Rect, open: Option<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn long_dropdown_columns_preserve_other_columns() {
+        let mut widths = [4000.0, 180.0, 100.0];
+        fit_dropdown_columns(&mut widths, 640.0);
+        assert_eq!(widths, [360.0, 180.0, 100.0]);
+        let mut normal = [160.0, 200.0];
+        fit_dropdown_columns(&mut normal, 640.0);
+        assert_eq!(normal, [160.0, 200.0]);
+    }
 
     #[test]
     fn indices() {

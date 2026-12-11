@@ -10,7 +10,6 @@ fn native()->&'static Images{
     static DATA:OnceLock<Images>=OnceLock::new();
     DATA.get_or_init(||[
         (crate::master_assistant::NAME,include_bytes!("../assets/plugin-picker/master-assistant.png") as &[u8]),
-        (ml_plasma::NAME,include_bytes!("../assets/plugin-picker/ml-plasma.png") as &[u8]),
         ("ML Wave",include_bytes!("../assets/plugin-picker/lemon-wave.png") as &[u8]),
         ("ML Chop", include_bytes!("../assets/plugin-picker/chop.png") as &[u8]),
         ("ML Sampler", include_bytes!("../assets/plugin-picker/sampler.png") as &[u8]),
@@ -44,7 +43,9 @@ pub(crate) fn read(path:&Path)->Option<Image>{
 pub fn load(entries:impl Iterator<Item=Entry>)->Images{
     entries.filter_map(|e|{
         let custom=if cfg!(test){None}else{custom_path(&e.uid).and_then(|p|read(&p)).map(Arc::new)};
-        let picture=custom.or_else(||native().get(&key(&e.name)).cloned()).or_else(||crate::plugin_downloads::picker_picture(&e.name));
+        let stock = e.label.starts_with("Skelly ") && e.vendor == crate::plugin_db::BUILTIN_VENDOR;
+        let picture=custom.or_else(|| (!stock).then(||native().get(&key(&e.name)).cloned()).flatten())
+            .or_else(|| (!stock).then(||crate::plugin_downloads::picker_picture(&e.name)).flatten());
         picture.map(|p|(e.uid,p))
     }).collect()
 }
@@ -92,4 +93,7 @@ pub(crate) fn save_picture(path:&Path,dest:&Path)->Result<(),String>{
 }
 
 pub(crate) fn custom_picture(uid:&str)->Option<Arc<Image>>{if cfg!(test){return None;}custom_path(uid).and_then(|p|read(&p)).map(Arc::new)}
-pub(crate) fn has_picture(e:&Entry)->bool{custom_picture(&e.uid).is_some() || native().contains_key(&key(&e.name)) || crate::plugin_downloads::picker_picture(&e.name).is_some()}
+pub(crate) fn has_picture(e:&Entry)->bool {
+    let stock = e.label.starts_with("Skelly ") && e.vendor == crate::plugin_db::BUILTIN_VENDOR;
+    custom_picture(&e.uid).is_some() || (!stock && (native().contains_key(&key(&e.name)) || crate::plugin_downloads::picker_picture(&e.name).is_some()))
+}

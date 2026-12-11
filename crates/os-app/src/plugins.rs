@@ -148,13 +148,18 @@ pub fn lock_between_blocks<'a, T: ?Sized>(m: &'a std::sync::Mutex<T>, meter: Opt
             Some(d) => d <= JUST || d >= IDLE,
         };
         if free {
-            // The audio thread holds it only while processing: a short wait if it just started another block.
-            return m.lock().ok();
+            // A recent meter timestamp is not a lock guarantee: another block
+            // or a hosted editor may already own this mutex. Never turn the
+            // bounded UI tick budget into an unbounded blocking lock.
+            match m.try_lock() {
+                Ok(guard) => return Some(guard),
+                Err(std::sync::TryLockError::Poisoned(_)) => return None,
+                Err(std::sync::TryLockError::WouldBlock) => {}
+            }
         }
-        if t0.elapsed() >= wait {
-            return None;
-        }
-        std::thread::sleep(Duration::from_micros(200));
+        let remaining = wait.saturating_sub(t0.elapsed());
+        if remaining.is_zero() { return None; }
+        std::thread::sleep(Duration::from_micros(200).min(remaining));
     }
 }
 
@@ -400,6 +405,13 @@ pub struct Plugins {
 /// How many gone instances `Plugins::stash` keeps.
 const STASH_MAX: usize = 64;
 
+/// Keep the retired bundled instrument out of old scan caches as well as new menus.
+pub(crate) fn retired_plasma(d: &Descriptor) -> bool {
+    d.id.eq_ignore_ascii_case("de.michaellane.ml-plasma")
+        || (d.vendor.eq_ignore_ascii_case("AQUILA")
+            && ["ML Plasma", "Skelly Plasma"].iter().any(|name| d.name.eq_ignore_ascii_case(name)))
+}
+
 /// Lemon Sampler compiled into Lemon Studio and hosted through its own CLAP entry, so sampler channels never depend on
 /// finding a `.clap` file (spec: plugins/lemon-sampler.md §7); Lemon Trio, Citrus, Smith, Lemon Slicer and Lemon Drum
 /// Sampler likewise (spec: plugins/lemon-3x-osc.md §6, plugins/citrus.md, plugins/smith.md, plugins/lemon-slicer.md §6,
@@ -417,10 +429,6 @@ pub fn builtin() -> Vec<Available> {
     let mut v = linked(&LIB, &lemon_sampler::LINKED_CLAP_ENTRY as *const _ as *const std::ffi::c_void, LEMON_SAMPLER);
     v.extend(linked(&OSC3, &lemon_3x_osc::LINKED_CLAP_ENTRY as *const _ as *const std::ffi::c_void, crate::osc3::LEMON_TRIO));
     v.extend(linked(&WAVE, &lemon_wave::LINKED_CLAP_ENTRY as *const _ as *const std::ffi::c_void, "ML Wave"));
-    match ml_plasma::library() {
-        Ok(lib) => v.extend(lib.plugins.iter().cloned().map(|desc| Available { lib: lib.clone(), desc })),
-        Err(error) => eprintln!("ML Plasma stock instrument: {error}"),
-    }
     v.extend(linked(&CHOP, &lemon_chop::LINKED_CLAP_ENTRY as *const _ as *const std::ffi::c_void, "ML Chop"));
     v.extend(linked(&CITRUS, &citrus::LINKED_CLAP_ENTRY as *const _ as *const std::ffi::c_void, crate::citrus::CITRUS));
     v.extend(linked(&SMITH, &smith::LINKED_CLAP_ENTRY as *const _ as *const std::ffi::c_void, crate::smith::SMITH));
@@ -471,7 +479,17 @@ fn linked(cell: &OnceLock<Option<Arc<os_clap::Library>>>, entry: *const std::ffi
         let path = std::env::current_exe().unwrap_or_default();
         // SAFETY: `entry` is a linked plugin's static CLAP entry table.
         match unsafe { os_clap::Library::from_entry(entry, &path) } {
-            Ok(l) => Some(l),
+            Ok(mut l) => {
+                // Linked stock descriptors retain the stable internal name used by
+                // FL state adapters and existing saved projects. Public editor
+                // metadata and catalog labels use the Skelly identity.
+                if let Some(lib) = Arc::get_mut(&mut l) {
+                    for d in &mut lib.plugins {
+                        d.name = canonical_name(&d.name).to_owned();
+                    }
+                }
+                Some(l)
+            }
             Err(e) => {
                 eprintln!("built-in {name}: {e}");
                 None
@@ -566,26 +584,40 @@ impl Plugins {
     pub fn merge(&mut self, cache: &crate::plugin_db::Cache) {
         let builtin: HashSet<String> = self.available.iter().chain(&self.effects).filter(|a| crate::project_plugins::is_builtin(&a.desc) || crate::master_assistant::is_bundled(&a.desc)).map(|a| a.desc.uid()).collect();
         let mut seen: HashSet<String> = builtin.clone();
+        // Retain first indices exactly, including any legacy duplicate identities.
+        // The scan cache can contain thousands of plug-ins: do not search every
+        // accumulated descriptor again for each cached entry.
+        let index = |list: &[Available]| {
+            let mut result = HashMap::with_capacity(list.len());
+            for (i, a) in list.iter().enumerate() { result.entry(a.desc.uid()).or_insert(i); }
+            result
+        };
+        let mut instruments = index(&self.available);
+        let mut effects = index(&self.effects);
         for f in cache.files.iter().filter(|f| f.status == crate::plugin_db::Status::Ok) {
             let Some(format) = os_host::Format::parse(&f.format) else { continue };
             let path = PathBuf::from(&f.path);
             let descs: Vec<Descriptor> = f.plugins.iter().map(|r| r.descriptor(format, &path)).collect();
             let lib: Arc<dyn Library> = Arc::new(LazyLibrary { path: path.clone(), format, plugins: descs.clone(), real: OnceLock::new() });
             for d in descs {
+                if retired_plasma(&d) { continue; }
                 let uid = d.uid();
-                let list = match d.kind {
-                    os_host::Kind::Instrument => &mut self.available,
-                    os_host::Kind::Effect => &mut self.effects,
+                let (list, index) = match d.kind {
+                    os_host::Kind::Instrument => (&mut self.available, &mut instruments),
+                    os_host::Kind::Effect => (&mut self.effects, &mut effects),
                     os_host::Kind::Other => continue,
                 };
                 if !seen.insert(uid.clone()) {
                     continue;
                 }
                 let stamp = (f.path.clone(), f.size, f.modified);
-                match list.iter().position(|a| a.desc.uid() == uid) {
+                match index.get(&uid).copied() {
                     Some(i) if self.stamps.get(&uid) == Some(&stamp) && list[i].desc == d => {}
                     Some(i) => list[i] = Available { lib: lib.clone(), desc: d },
-                    None => list.push(Available { lib: lib.clone(), desc: d }),
+                    None => {
+                        index.insert(uid.clone(), list.len());
+                        list.push(Available { lib: lib.clone(), desc: d });
+                    }
                 }
                 self.stamps.insert(uid, stamp);
             }
@@ -893,12 +925,12 @@ impl Plugins {
 
     /// Index of the available plugin called `name` (the built-in plugins come first).
     pub fn index_of(&self, name: &str) -> Option<usize> {
-        self.available.iter().position(|a| a.desc.name == canonical_name(name))
+        self.available.iter().position(|a| canonical_name(&a.desc.name) == canonical_name(name))
     }
 
     /// Index of the effect plugin called `name`.
     pub fn effect_index(&self, name: &str) -> Option<usize> {
-        self.effects.iter().position(|a| a.desc.name == canonical_name(name))
+        self.effects.iter().position(|a| canonical_name(&a.desc.name) == canonical_name(name))
     }
 
     /// Index of the available instrument with identity `uid` (`Descriptor::uid`, e.g. `vst3:<class id>`).
@@ -1229,7 +1261,12 @@ impl Plugins {
 
     /// Opens (or raises) row `row`'s plugin window.
     #[cfg(plugin_windows)]
-    pub fn open_window(&mut self, row: usize, info: ChannelInfo) -> Result<(), String> {
+    pub fn open_window(&mut self, row: usize, mut info: ChannelInfo) -> Result<(), String> {
+        if let Some(h) = self.hosted.get(&row) {
+            if h.plugin.lock().is_ok_and(|p| is_stock_brand(p.desc())) {
+                info.name = display_name(&info.name).to_owned();
+            }
+        }
         #[cfg(any(windows,target_os="macos"))] self.close_rack(row);
         let (owner, scale) = (self.owner, self.scale_for(row, self.scale));
         let h = self.hosted.get(&row).ok_or("not a plugin channel")?;
@@ -1811,7 +1848,7 @@ pub const LEMON_VOCODER: &str = "Lemon Vocoder";
 /// played and edited by Lemon Vocoder (spec: plugins/lemon-vocoder.md §6).
 pub const VOCODEX_FILE_NAME: &str = "Vocodex";
 /// Name of Lemon Drop, Lemon Studio's audio visualizer (spec: plugins/lemon-drop.md).
-pub const LEMON_DROP: &str = lemon_drop::NAME;
+pub const LEMON_DROP: &str = "Lemon Drop";
 /// The plugin name a project file stores for Wave Candy (file-format identifier, kept for interop): slots with it are
 /// shown by Lemon Drop (spec: plugins/lemon-drop.md "Projects").
 pub const WAVE_CANDY_FILE_NAME: &str = "Wave Candy";
@@ -1867,9 +1904,84 @@ pub const OLD_NAMES: [(&str, &str); 27] = [
     ("Open 3x Osc", crate::osc3::LEMON_TRIO),
 ];
 
-/// Display-name aliases only; never changes plugin IDs or saved parameter IDs.
+/// Public stock collection names, paired with stable internal names. Never use
+/// a display-name change to rewrite a VST3 class ID, CLAP ID or FL file ID.
+pub const SKELLY_NAMES: [(&str, &str); 35] = [
+    ("ML Sampler", "Skelly Sampler"),
+    ("ML Trio", "Skelly Trio"),
+    ("ML Citrus", "Skelly Citrus"),
+    ("Smith", "Skelly Smith"),
+    ("ML Wave", "Skelly Wave"),
+    ("ML Chop", "Skelly Chop"),
+    ("Lemon Slicer", "Skelly Slicer"),
+    ("Lemon Drum Sampler", "Skelly Drum Sampler"),
+    ("ML EQ", "Skelly EQ"),
+    ("ML Limiter", "Skelly Limiter"),
+    ("Skell Compressor", "Skelly Compressor"),
+    ("ML Press", "Skelly Press"),
+    ("ML Soft Clipper", "Skelly Soft Clipper"),
+    ("ML Fast Distortion", "Skelly Fast Distortion"),
+    ("ML Transient Processor", "Skelly Transient Processor"),
+    ("ML Balance", "Skelly Balance"),
+    ("ML Master Assistant", "Skelly Master Assistant"),
+    ("ML Reverb", "Skelly Reverb"),
+    ("ML Hall", "Skelly Hall"),
+    ("ML Delay", "Skelly Delay"),
+    ("ML Chorus", "Skelly Chorus"),
+    ("Lemon Flanger", "Skelly Flanger"),
+    ("Lemon Phaser", "Skelly Phaser"),
+    ("ML Stereo Enhancer", "Skelly Stereo Enhancer"),
+    ("ML Stereo Shaper", "Skelly Stereo Shaper"),
+    ("ML Tape", "Skelly Tape"),
+    ("Skell Beat", "Skelly Beat"),
+    ("Skell Tune", "Skelly Tune"),
+    ("ML Tesla", "Skelly Tesla"),
+    ("ML Pulp Filter", "Skelly Pulp Filter"),
+    ("Lemon Filter", "Skelly Filter"),
+    ("Lemon Vocoder", "Skelly Vocoder"),
+    ("Lemon Peak Controller", "Skelly Peak Controller"),
+    ("Lemon Formula Controller", "Skelly Formula Controller"),
+    ("Lemon Drop", "Skelly Drop"),
+];
+
+/// Canonical internal stock name: accepts all historical aliases and the new
+/// display brand. Unknown third-party names pass through unchanged.
 pub fn canonical_name(name: &str) -> &str {
-    OLD_NAMES.iter().find(|(old, _)| *old == name).map_or(name, |(_, now)| *now)
+    let name = OLD_NAMES.iter().find(|(old, _)| *old == name).map_or(name, |(_, now)| *now);
+    SKELLY_NAMES.iter().find(|(_, public)| *public == name).map_or(name, |(legacy, _)| *legacy)
+}
+
+pub fn display_name(name: &str) -> &str {
+    let legacy = canonical_name(name);
+    SKELLY_NAMES.iter().find(|(old, _)| *old == legacy).map_or(name, |(_, public)| *public)
+}
+
+/// Only known stock descriptors are relabeled; never rebrand third-party plugins.
+pub fn is_stock_brand(d: &Descriptor) -> bool {
+    crate::project_plugins::is_builtin(d) || crate::master_assistant::is_bundled(d)
+        || (matches!(d.vendor.as_str(), "Skelly Audio" | "Skell Audio" | "AQUILA" | "Lemon Studio")
+            && SKELLY_NAMES.iter().any(|(old, _)| *old == canonical_name(&d.name)))
+}
+
+pub fn descriptor_display_name(d: &Descriptor) -> &str {
+    if is_stock_brand(d) { display_name(&d.name) } else { &d.name }
+}
+
+#[cfg(test)]
+#[test]
+fn skelly_brand_names_are_unique_and_legacy_aliases_resolve() {
+    let mut public = std::collections::HashSet::new();
+    for (old, new) in SKELLY_NAMES {
+        assert!(new.starts_with("Skelly "));
+        assert!(public.insert(new));
+        assert_eq!(canonical_name(new), old);
+        assert_eq!(display_name(old), new);
+        assert_eq!(display_name(new), new);
+    }
+    for (old, stable) in OLD_NAMES {
+        assert_eq!(canonical_name(old), stable);
+    }
+    assert_eq!(display_name("Serum"), "Serum");
 }
 
 /// The Lemon effects compiled in (`LINKED_EFFECTS`) that recreate an FL mixer effect, by the plugin name a project file
@@ -4767,6 +4879,18 @@ mod slot_tests {
             assert!(lock_for_tick(&fast, Some(&meter)).is_none(), "not between blocks");
         }
         assert!(t0.elapsed() < Duration::from_millis(16), "{:?}: the budget, not 30 waits", t0.elapsed());
+    }
+
+    #[test]
+    fn plugin_ui_lock_respects_budget_when_idle_meter_is_stale() {
+        // Same-thread ownership makes the old blocking acquisition deadlock.
+        let plugin = std::sync::Mutex::new(());
+        let held = plugin.lock().unwrap();
+        let meter = os_host::Meter::default();
+        assert!(lock_between_blocks(&plugin, Some(&meter), Duration::ZERO).is_none());
+        assert!(lock_between_blocks(&plugin, None, Duration::from_millis(1)).is_none());
+        drop(held);
+        assert!(lock_between_blocks(&plugin, Some(&meter), Duration::ZERO).is_some());
     }
 
     /// A long hold is remembered for a while, then fades.

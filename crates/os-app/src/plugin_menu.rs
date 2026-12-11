@@ -174,6 +174,11 @@ fn sync_folder(root: &std::path::Path, list: &[Entry], effect: bool) -> std::io:
         Err(e) if e.kind()==std::io::ErrorKind::NotFound => BTreeSet::new(),
         Err(e) => return Err(e),
     };
+    // The ledger remembers removed links as well as live ones. If every
+    // installed identity is known, there is no new link to reconcile or write.
+    if ledger.is_file() && list.iter().all(|entry| known.contains(&entry.uid)) && root.join("How to organize plugins.txt").is_file() {
+        return Ok(());
+    }
     for names in folder_groups(root)?.values() {
         for name in names {
             if let Some(uid)=name.strip_prefix('@') { known.insert(uid.to_owned()); }
@@ -185,7 +190,7 @@ fn sync_folder(root: &std::path::Path, list: &[Entry], effect: bool) -> std::io:
     } else {include_str!("../assets/native-generators-groups.json")}).unwrap_or_default();
     for entry in list {
         if known.contains(&entry.uid) {continue;}
-        let group = defaults.iter().find(|(_,names)|names.contains(&entry.name)).map(|(g,_)|g.as_str()).unwrap_or("Unsorted");
+        let group = defaults.iter().find(|(_,names)|names.iter().any(|name| normalized(name) == normalized(&entry.name))).map(|(g,_)|g.as_str()).unwrap_or("Unsorted");
         let dir=root.join(group); std::fs::create_dir_all(&dir)?;
         let label: String=entry.label.chars().map(|c|if c.is_control()||"<>:\"/\\|?*".contains(c){'_'}else{c}).take(90).collect();
         let id=entry.uid.bytes().fold(14695981039346656037u64,|h,b|(h^u64::from(b)).wrapping_mul(1099511628211));
@@ -261,18 +266,25 @@ fn section(s: &State, effect: bool, target: Target, nested: bool) -> Vec<PItem> 
     if !v.is_empty() && !rest.is_empty() {
         v.push(PItem::sep());
     }
-    let personal = personal_groups(effect);
     if s.plugdb.prefs.menu_view == MenuView::Categories {
+        // Simple/vendor menus do not need to traverse or parse the personal database.
+        let personal = personal_groups(effect);
         let defaults = if effect { include_str!("../assets/native-effects-groups.json") } else { include_str!("../assets/native-generators-groups.json") };
-        let groups: BTreeMap<String, Vec<String>> = personal.unwrap_or_else(|| crate::prefs::text(if effect { "fl_effect_groups" } else { "fl_generator_groups" })
-            .and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_else(|| serde_json::from_str(defaults).unwrap_or_default()));
+        let configured: Option<BTreeMap<String, Vec<String>>> = personal.or_else(|| crate::prefs::text(if effect { "fl_effect_groups" } else { "fl_generator_groups" }).and_then(|v| serde_json::from_str(&v).ok()));
+        let factory = configured.is_none();
+        let groups = configured.unwrap_or_else(|| serde_json::from_str(defaults).unwrap_or_default());
         if !groups.is_empty() {
             v.clear();
             let mut used = std::collections::HashSet::new();
             let mut folders = Folder::default();
+            let normalized_entries: Vec<_> = list.iter().map(|e| normalized(&e.name)).collect();
             for (group, names) in groups {
-                let es: Vec<_> = list.iter().filter(|e| names.iter().any(|n| n.strip_prefix('@').map_or_else(||normalized(n)==normalized(&e.name),|uid|uid==e.uid))).collect();
-                let unavailable: Vec<_> = names.iter().filter(|n|!n.starts_with('@') && !es.iter().any(|e|normalized(n)==normalized(&e.name))).collect();
+                // Normalize each folder name once, not for every installed plug-in.
+                let uids: std::collections::HashSet<_> = names.iter().filter_map(|n| n.strip_prefix('@')).collect();
+                let named: std::collections::HashSet<_> = names.iter().filter(|n| !n.starts_with('@')).map(|n| normalized(n)).collect();
+                let es: Vec<_> = list.iter().zip(&normalized_entries).filter(|(e, n)| uids.contains(e.uid.as_str()) || named.contains(*n)).map(|(e, _)| e).collect();
+                let matched: std::collections::HashSet<_> = es.iter().map(|e| normalized(&e.name)).collect();
+                let unavailable: Vec<_> = names.iter().filter(|n| !factory && !n.starts_with('@') && !matched.contains(&normalized(n))).collect();
                 if es.is_empty() && unavailable.is_empty() { continue; }
                 let mut folder = &mut folders;
                 for part in group.split(" / ").filter(|p| !p.is_empty()) { folder = folder.children.entry(part.to_owned()).or_default(); }
@@ -465,7 +477,7 @@ pub(crate) fn add_generator_now(app: &mut App, index: usize, after: Option<usize
         let view_h = crate::views::rack::panel(s).h;
         s.rack_scroll = (crate::views::rack::content_h(s) - view_h).max(0.0);
     }
-    sampler.then(|| "Added a sampler channel (ML Sampler)".into())
+    sampler.then(|| "Added a sampler channel (Skelly Sampler)".into())
 }
 
 /// Generator `index` in place of rack row `row`'s (channel menu and plugin window menu > Replace ▸; FL: "the plugin list
@@ -497,12 +509,12 @@ fn replace_generator_now(app: &mut App, index: usize, row: usize) -> Option<Stri
         ch.kind = os_model::ChannelKind::Sampler;
         ch.plugin = None;
         ch.clear_sample();
-        ch.name = Some(d.name.clone());
+        ch.name = Some(crate::plugins::descriptor_display_name(&d).to_owned());
         s.pending_open = Some(row);
     } else {
         ch.kind = os_model::ChannelKind::Plugin;
         ch.plugin = Some(crate::osc3::file_name(&d.name).to_string());
-        ch.name = Some(d.name.clone());
+        ch.name = Some(crate::plugins::descriptor_display_name(&d).to_owned());
         // A Lemon Trio channel's sample is its custom shape's (spec: plugins/lemon-3x-osc.md §6): the new instance has
         // none, so neither does the channel.
         if crate::osc3::is_osc3(ch) {
@@ -513,7 +525,7 @@ fn replace_generator_now(app: &mut App, index: usize, row: usize) -> Option<Stri
     s.piano.dirty = true;
     s.selected_channel = row;
     s.rack.select_only(row);
-    Some(format!("Replaced with {}", d.name))
+    Some(format!("Replaced with {}", crate::plugins::descriptor_display_name(&d)))
 }
 
 /// Effect `index` into the selected mixer track (spec §1): slot `slot`, else the first empty one.
@@ -543,7 +555,8 @@ pub fn add_effects(app:&mut App,indices:&[usize],slot:Option<u8>)->Option<String
 }
 
 pub(crate) fn normalized(s: &str) -> String {
- s.to_lowercase().replace(" (vst3)", "").replace(" (vst2)", "").chars().filter(|c| c.is_alphanumeric()).collect()
+ let name = s.strip_suffix(" (VST3)").or_else(|| s.strip_suffix(" (VST2)")).unwrap_or(s);
+ crate::plugins::canonical_name(name).to_lowercase().replace(" (vst3)", "").replace(" (vst2)", "").chars().filter(|c| c.is_alphanumeric()).collect()
 }
 
 #[cfg(test)]
@@ -654,7 +667,7 @@ mod tests {
         assert!(rows.iter().any(|r|r.label=="Reverb and Delay"));
         assert!(!rows.iter().any(|r|r.label=="Other installed plugins"));
         fn found(rows:&[PItem],name:&str)->bool {rows.iter().any(|r|r.label==name||found(&r.children,name))}
-        for e in &app.plugins.effects {assert!(found(&rows,&e.desc.name),"missing {}",e.desc.name);}
+        for e in &app.plugins.effects {assert!(found(&rows,crate::plugins::descriptor_display_name(&e.desc)),"missing {}",e.desc.name);}
     }
 
     #[test]

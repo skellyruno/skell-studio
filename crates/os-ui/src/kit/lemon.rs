@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // This file is part of Lemon Studio: https://github.com/ItsAlphaNeon/Lemon-Studio
 
-//! Widget looks of the Lemon design: flat rounded squares on neutral greys, one lemon brand colour; knobs stay
+//! Widget looks used by Skell plug-in editors: matte-black panels, neon-green accents and rounded-square controls; knobs stay
 //! round. Every painter takes the same geometry as its Classic twin in `kit.rs`: the design changes the look,
 //! never the layout. The views call the `DAW parts` below directly where they draw their own shapes.
 // spec: ui/lemon-design.md
@@ -382,7 +382,7 @@ pub mod plug {
     /// Captions and glyphs of controls that are greyed out (not available yet).
     pub const OFF: Color = Color::rgb(0x5f5f5f);
     /// The large plugin name in wordmarks.
-    pub const WORDMARK: Color = Color::rgb(0x6b6b6b);
+    pub const WORDMARK: Color = Color::rgb(0x929292);
     /// Page strip (standalone editors): background and its bottom line.
     pub const STRIP: Color = Color::rgb(0x252525);
     pub const STRIP_LINE: Color = Color::rgb(0x1c1c1c);
@@ -441,6 +441,222 @@ pub fn plug_panel(c: &mut Canvas, r: Rect) {
     outlined(c, r, 10.0, plug::PANEL_LINE, plug::PANEL);
 }
 
+
+/// Static, source-drawn hardware identities for stock plugin editors. The
+/// Skelly wordmark and all audio/state/parameter identities stay independent.
+#[derive(Clone, Copy)]
+pub struct HardwareFace {
+    pub accent: Color,
+    background: Color,
+    panel: Color,
+    trim: u8,
+}
+
+/// The editor's presentation word, never its persisted plugin identifier.
+pub fn hardware_identity(word: &str) -> HardwareFace {
+    let (accent, background, panel, trim) = match word {
+        "BALANCE" => (0xc9d1c5, 0x222b28, 0x38403b, 1),
+        "CHORUS" => (0x83c9e8, 0x182831, 0x283d49, 2),
+        "FAST DISTORTION" => (0xff925c, 0x30211b, 0x47332a, 3),
+        "FILTER" => (0xc7df8a, 0x252b1b, 0x373e28, 4),
+        "FLANGER" => (0x65dfd1, 0x182d2d, 0x25413e, 5),
+        "FORMULA CONTROLLER" => (0xb1b8ff, 0x242436, 0x373749, 3),
+        "PEAK CONTROLLER" => (0xbceba5, 0x202c22, 0x304332, 4),
+        "PHASER" => (0xc7a6f5, 0x2d2236, 0x40314e, 2),
+        "SOFT CLIPPER" => (0xf0bd7a, 0x30291e, 0x463a2c, 1),
+        "STEREO ENHANCER" => (0x8dd5ff, 0x1b2938, 0x263d4d, 4),
+        "STEREO SHAPER" => (0x9dd8c0, 0x1e2c2b, 0x30423e, 5),
+        "TRANSIENT PROCESSOR" => (0xf5d77e, 0x302b1b, 0x443d28, 3),
+        "VOCODER" => (0xb9e792, 0x232d20, 0x34462e, 5),
+        "TAPE" => (0xdca780, 0x2e2420, 0x42332b, 1),
+        "HALL" => (0x9bbaff, 0x22263a, 0x323a50, 2),
+        "DELAY" => (0xe2b376, 0x2e281d, 0x443927, 3),
+        "REVERB" => (0x91cbb9, 0x1c302e, 0x2a443d, 5),
+        "LIMITER" => (0xf3b2aa, 0x332425, 0x463334, 4),
+        "CITRUS" => (0xdcba93, 0x30291f, 0x443a30, 1),
+        "TRIO" => (0xbcd2f0, 0x1c2735, 0x2d394c, 2),
+        "CHOP" => (0xf2c6a0, 0x302522, 0x49332c, 3),
+        "DROP" => (0xb6e7e7, 0x192c30, 0x284148, 5),
+        "DRUM SAMPLER" => (0xf5c49f, 0x32281e, 0x483a2d, 3),
+        "SAMPLER" => (0xafccae, 0x202b25, 0x2f4035, 1),
+        "SLICER" => (0xf1b9d0, 0x30232d, 0x453247, 4),
+        "PRESS" => (0xe4c69b, 0x2b2821, 0x413a30, 1),
+        "PULP" => (0xd8e6a0, 0x292d20, 0x3b452b, 4),
+        "SMITH" => (0xc8b9f0, 0x27243a, 0x39324c, 2),
+        "TESLA" => (0xa0d8fb, 0x202b3c, 0x2d4054, 5),
+        "COMPRESSOR" => (0xf6bdad, 0x242325, 0x373439, 1),
+        "TUNE" => (0xa6f0d4, 0x1b292a, 0x283c3b, 2),
+        "BEAT" => (0xb8e1a5, 0x202a2c, 0x344044, 4),
+        _ => return HardwareFace { accent: brand::MAIN, background: plug::BG, panel: plug::PANEL, trim: 0 },
+    };
+    HardwareFace { accent: Color::rgb(accent), background: Color::rgb(background), panel: Color::rgb(panel), trim }
+}
+
+/// Paint behind the existing controls. No simulated meters, new hit targets,
+/// animation timers, textures, or access to the audio engine.
+pub fn hardware_background(c: &mut Canvas, r: Rect, face: HardwareFace) {
+    c.clear(face.background);
+    if face.trim == 0 || r.w < 20.0 || r.h < 20.0 { return; }
+    c.fill_rect_gradient(r, face.background.shade(0.09), face.background.shade(-0.13), 0.0);
+    let rail = face.accent.with_alpha(115);
+    c.fill_rect(Rect::new(r.x + 6.0, r.y + 1.0, r.w - 12.0, 1.0), rail);
+    c.fill_rect(Rect::new(r.x + 6.0, r.bottom() - 2.0, r.w - 12.0, 1.0), rail.with_alpha(52));
+}
+
+/// Chassis bevel, finish and peripheral detailing. Detail is confined to the
+/// inside edge of existing panels; controls and display wells paint afterwards.
+pub fn hardware_panel(c: &mut Canvas, r: Rect, face: HardwareFace) {
+    if face.trim == 0 || r.w < 26.0 || r.h < 22.0 {
+        plug_panel(c, r);
+        return;
+    }
+    let radius: f32 = match face.trim { 1 => 5.0, 2 => 9.0, 3 => 4.0, 4 => 3.0, _ => 7.0 };
+    c.fill_rect_gradient(r, face.panel.shade(0.08), face.panel.shade(-0.12), radius);
+    c.stroke_rrect(r.inset(0.5), radius, 1.0, Color::rgb(0x141719));
+    let ink = face.accent.with_alpha(105);
+    let faint = face.accent.with_alpha(42);
+    let (l, t, rr, b) = (r.x, r.y, r.right(), r.bottom());
+    c.fill_rect(Rect::new(l + 9.0, t + 2.0, r.w - 18.0, 1.0), faint);
+    match face.trim {
+        // Machined fasteners in the corner rails.
+        1 => for x in [l + 6.0, rr - 6.0] {
+            for y in [t + 6.0, b - 6.0] {
+                c.fill_circle(x, y, 2.0, Color::rgb(0x161819));
+                c.line(x - 1.1, y, x + 1.1, y, 0.8, ink);
+            }
+        },
+        // Twin anodized rails.
+        2 => for y in [t + 4.0, b - 4.0] {
+            c.fill_rect(Rect::new(l + 10.0, y, (r.w * 0.22).min(r.w - 20.0), 1.0), ink);
+            c.fill_rect(Rect::new(rr - 10.0 - (r.w * 0.22).min(r.w - 20.0), y, (r.w * 0.22).min(r.w - 20.0), 1.0), faint);
+        },
+        // Recessed ventilation slots, strictly along the bottom lip.
+        3 => for i in 0..5 {
+            let x = r.cx() + (i as f32 - 2.0) * 4.0;
+            c.fill_rrect(Rect::new(x - 1.0, b - 4.0, 2.0, 2.0), 0.7, ink);
+        },
+        // Engraved calibration ticks (static trim, not a signal meter).
+        4 => for i in 0..5 {
+            let x = l + 6.0 + (r.w - 12.0) * i as f32 / 4.0;
+            c.fill_rect(Rect::new(x, b - 4.0, 1.0, 2.0), ink);
+        },
+        // Patchbay-style corner brackets.
+        _ => for (x, sign) in [(l + 4.0, 1.0), (rr - 4.0, -1.0)] {
+            c.line(x, t + 5.0, x + sign * 5.0, t + 5.0, 1.0, ink);
+            c.line(x, t + 5.0, x, t + 10.0, 1.0, ink);
+            c.line(x, b - 5.0, x + sign * 5.0, b - 5.0, 1.0, faint);
+            c.line(x, b - 5.0, x, b - 10.0, 1.0, faint);
+        },
+    }
+}
+
+#[cfg(test)]
+mod hardware_identity_tests {
+    use super::*;
+    #[test]
+    fn stock_faces_are_distinct_and_have_a_legacy_fallback() {
+        let words = ["BALANCE", "CHORUS", "FAST DISTORTION", "FILTER", "FLANGER", "FORMULA CONTROLLER", "PEAK CONTROLLER", "PHASER", "SOFT CLIPPER", "STEREO ENHANCER", "STEREO SHAPER", "TRANSIENT PROCESSOR", "VOCODER", "TAPE", "HALL", "DELAY", "REVERB", "LIMITER", "CITRUS", "TRIO", "CHOP", "DROP", "DRUM SAMPLER", "SAMPLER", "SLICER", "PRESS", "PULP", "SMITH", "TESLA", "COMPRESSOR", "TUNE", "BEAT"];
+        for (i, word) in words.iter().enumerate() {
+            let face = hardware_identity(word);
+            assert!((1..=5).contains(&face.trim), "{word}");
+            assert_ne!(face.background, plug::BG, "{word}");
+            for other in &words[..i] {
+                let previous = hardware_identity(other);
+                assert_ne!(face.accent, previous.accent, "{word} / {other}");
+                assert_ne!(face.panel, previous.panel, "{word} / {other}");
+            }
+        }
+        let unknown = hardware_identity("UNKNOWN");
+        assert_eq!(unknown.trim, 0);
+        assert_eq!(unknown.accent, brand::MAIN);
+    }
+
+    #[test]
+    fn hardware_controls_paint_at_common_dpi_scales() {
+        for scale in [1.0f32, 1.25, 1.5, 2.0] {
+            let face = hardware_identity("COMPRESSOR");
+            let mut c = Canvas::new((180.0*scale).ceil() as u32,(100.0*scale).ceil() as u32,scale).unwrap();
+            c.begin_frame(None);
+            hardware_background(&mut c,Rect::new(0.,0.,180.,100.),face);
+            hardware_panel(&mut c,Rect::new(4.,4.,172.,92.),face);
+            let before = c.pixmap.data().to_vec();
+            hardware_dial(&mut c,30.,45.,20.,3.,0.7,false,face.accent,State::NORMAL,face);
+            hardware_toggle(&mut c,75.,45.,true,State::NORMAL,face);
+            hardware_fader_cap(&mut c,120.,45.,face.accent,State::NORMAL);
+            assert_ne!(c.pixmap.data(), before.as_slice());
+        }
+    }
+}
+
+
+/// Material-specific control cap, preserving the existing sweep and hit target.
+#[allow(clippy::too_many_arguments)]
+pub fn hardware_dial(c: &mut Canvas, cx: f32, cy: f32, r: f32, w: f32, value: f32, bipolar: bool, arc: Color, st: State, face: HardwareFace) {
+    let v = if value.is_finite() { value.clamp(0.0, 1.0) } else { 0.0 };
+    let d = r - w - 1.5;
+    if face.trim == 0 || r < 13.0 || d <= 4.0 {
+        dial(c, cx, cy, r, w, v, bipolar, arc, st);
+        return;
+    }
+    let (start, sweep) = (0.75 * PI, 1.5 * PI);
+    let a = start + sweep * v;
+    let origin = if bipolar { start + sweep * 0.5 } else { start };
+    let ring = r - w * 0.5;
+    c.arc(cx, cy, ring, start, sweep, w, plug::TRACK);
+    if !st.disabled && (a-origin).abs() > 0.01 {
+        let color = if st.hover || st.pressed { arc.mix(Color::rgb(0xffffff), 0.2) } else { arc };
+        c.arc(cx, cy, ring, origin.min(a), (a-origin).abs(), w, color);
+    }
+    let cap = match face.trim {
+        1 => Color::rgb(0x676761),
+        2 => Color::rgb(0x48505a),
+        3 => Color::rgb(0x44403e),
+        4 => Color::rgb(0x62635a),
+        _ => Color::rgb(0x39454b),
+    }.mix(face.panel, 0.22);
+    let lit = (st.hover || st.pressed) && !st.disabled;
+    c.fill_circle(cx,cy,d,Color::rgb(0x141719));
+    let inner = d-0.9;
+    c.fill_rect_gradient(Rect::new(cx-inner,cy-inner,2.0*inner,2.0*inner),cap.shade(if lit {0.22} else {0.12}),cap.shade(-0.28),inner);
+    if d >= 8.0 {
+        let detail = Color::rgb(0xe1e4e5).with_alpha(if st.disabled {24} else {67});
+        match face.trim {
+            1 | 2 => c.stroke_circle(cx,cy,d-2.0,0.8,detail),
+            3 => for i in 0..12 {
+                let t = i as f32 * PI / 6.0;
+                c.line(cx+(d-3.0)*t.cos(),cy+(d-3.0)*t.sin(),cx+(d-1.2)*t.cos(),cy+(d-1.2)*t.sin(),0.8,detail);
+            },
+            4 => for i in 0..7 {
+                let t = start+sweep*i as f32/6.0;
+                c.line(cx+(d-3.0)*t.cos(),cy+(d-3.0)*t.sin(),cx+(d-1.3)*t.cos(),cy+(d-1.3)*t.sin(),0.7,detail);
+            },
+            _ => c.stroke_circle(cx,cy,d*0.56,0.8,detail),
+        }
+    }
+    let pointer = if st.disabled { plug::FAINT } else { Color::rgb(0xf0efeb) };
+    let (p0,p1) = (d*0.25,(d-1.5).max(1.0));
+    c.line(cx+p0*a.cos(),cy+p0*a.sin(),cx+p1*a.cos(),cy+p1*a.sin(),(d*0.22).clamp(1.4,2.2),pointer);
+}
+
+/// Recessed mechanical selector: same footprint and state as the legacy toggle.
+pub fn hardware_toggle(c: &mut Canvas, cx: f32, cy: f32, on: bool, st: State, face: HardwareFace) {
+    if face.trim == 0 || st.disabled { toggle(c,cx,cy,on,st); return; }
+    let r = Rect::new(cx-6.0,cy-6.0,12.0,12.0);
+    let cap = if st.pressed { Color::rgb(0x303638) } else if st.hover { Color::rgb(0x656b6a) } else { Color::rgb(0x4c5252) };
+    c.fill_rect_gradient(r,cap.shade(0.12),cap.shade(-0.24),3.0);
+    c.stroke_rrect(r.inset(0.5),3.0,1.0,Color::rgb(0x16191a));
+    c.fill_rrect(Rect::new(cx-3.0,cy-2.0,6.0,4.0),1.0,if on {face.accent} else {Color::rgb(0x242829)});
+}
+
+/// Metal fader cap: the caller's color retains its signal/channel meaning.
+pub fn hardware_fader_cap(c: &mut Canvas, x: f32, y: f32, color: Color, st: State) {
+    let r = Rect::new(x-9.0,y-5.0,18.0,10.0);
+    let cap = if st.disabled {Color::rgb(0x383b3b)} else if st.hover || st.pressed {Color::rgb(0x777d7e)} else {Color::rgb(0x5d6365)};
+    c.fill_rect_gradient(r,cap.shade(0.16),cap.shade(-0.25),2.0);
+    c.stroke_rrect(r.inset(0.5),2.0,1.0,Color::rgb(0x17191a));
+    c.fill_rect(Rect::new(x-6.0,y-0.5,12.0,1.0),if st.disabled {plug::FAINT} else {color});
+}
+
 /// Greys out a panel (`plug_panel`) whose controls do nothing yet: the editor background over it, at the strength of
 /// the app's veil over controls that are not available.
 pub fn plug_veil(c: &mut Canvas, r: Rect) {
@@ -496,24 +712,42 @@ pub fn spaced_width(c: &mut Canvas, f: Font, s: &str, track: f32) -> f32 {
     s.chars().map(|ch| c.text_width(f, ch.encode_utf8(&mut [0; 4]))).sum::<f32>() + track * n.saturating_sub(1) as f32
 }
 
-/// The small lemon drawn next to plugin wordmarks: a tilted oval with a nub at each end, `s` = half its length.
-pub fn lemon_mark(c: &mut Canvas, cx: f32, cy: f32, s: f32, col: Color) {
-    let x = cx - s;
-    let y = cy - s;
-    let stroke = (s * 0.26).max(1.);
-    c.polyline(&[(x,y+2.*s),(x,y),(cx,y+s),(cx+s,y),(cx+s,y+2.*s)], stroke, col);
-    c.line(cx-s*0.1,cy+s,cx+s,cy+s,stroke,col);
+/// A compact native Skell skull used by plug-in wordmarks. `s` is half the head width.
+pub fn skell_mark(c: &mut Canvas, cx: f32, cy: f32, s: f32, col: Color) {
+    let hole = plug::BG;
+    // Soft green halo, followed by a solid skull silhouette.
+    c.fill_circle(cx, cy, s * 1.45, col.with_alpha(20));
+    let head = Rect::new(cx - s, cy - s, s * 2.0, s * 1.48);
+    c.fill_rrect(head, s * 0.56, col);
+    let jaw = Rect::new(cx - s * 0.68, cy + s * 0.24, s * 1.36, s * 0.72);
+    c.fill_rrect(jaw, s * 0.16, col);
+    // Eye sockets, nose and teeth are cut out in matte black.
+    c.fill_circle(cx - s * 0.38, cy - s * 0.03, s * 0.22, hole);
+    c.fill_circle(cx + s * 0.38, cy - s * 0.03, s * 0.22, hole);
+    c.fill_polygon(&[
+        (cx, cy + s * 0.18),
+        (cx - s * 0.15, cy + s * 0.43),
+        (cx + s * 0.15, cy + s * 0.43),
+    ], hole);
+    c.line(cx - s * 0.38, cy + s * 0.62, cx + s * 0.38, cy + s * 0.62, 0.85, hole);
+    c.line(cx - s * 0.13, cy + s * 0.66, cx - s * 0.13, cy + s * 0.89, 0.8, hole);
+    c.line(cx + s * 0.13, cy + s * 0.66, cx + s * 0.13, cy + s * 0.89, 0.8, hole);
 }
 
-/// A plugin wordmark: the lemon mark and "ML" small in lemon above `name` large and grey, right-aligned at
+/// Kept as a source-compatible alias for internal callers with the older helper name.
+pub fn lemon_mark(c: &mut Canvas, cx: f32, cy: f32, s: f32, col: Color) {
+    skell_mark(c, cx, cy, s, col);
+}
+
+/// A Skell wordmark: a native skull and "SKELLY" in neon green above `name`, right-aligned at
 /// `right` (or left-aligned at `right` when `left`). `top` = top of the small line.
 pub fn wordmark(c: &mut Canvas, x: f32, top: f32, left: bool, name: &str, big: Font, small: Font) {
-    let (wn, ws) = (spaced_width(c, big, name, 3.0), spaced_width(c, small, "ML", 3.0));
+    let (wn, ws) = (spaced_width(c, big, name, 3.0), spaced_width(c, small, "SKELLY", 2.0));
     let lh_s = c.line_height(small);
     let x0 = if left { x } else { x - wn };
-    let sx = if left { x0 + 12.0 } else { (x - ws).max(x0 + 12.0) };
-    lemon_mark(c, sx - 8.0, top + lh_s / 2.0, 4.5, brand::MAIN);
-    spaced(c, small, sx, top, brand::MAIN, "ML", 3.0);
+    let sx = if left { x0 + 17.0 } else { (x - ws).max(x0 + 17.0) };
+    skell_mark(c, sx - 10.0, top + lh_s / 2.0, 5.2, brand::MAIN);
+    spaced(c, small, sx, top, brand::MAIN, "SKELLY", 2.0);
     spaced(c, big, x0, top + lh_s - 2.0, plug::WORDMARK, name, 3.0);
 }
 

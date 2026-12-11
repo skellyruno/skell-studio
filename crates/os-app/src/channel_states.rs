@@ -91,10 +91,10 @@ pub fn state_bytes(app: &mut App, row: usize) -> Result<Vec<u8>, String> {
     if !savable(app, row) {
         return Err("this channel has no state to save".into());
     }
-    // As a project save does: the built-in plugins' and the hosted plugins' states into a copy of the model.
+    // Capture the requested channel only; an unrelated failing plugin must not block it.
     app.store_builtin_states();
     let mut proj = app.state.project.clone();
-    crate::project_plugins::store_hosted(&mut proj, &app.plugins);
+    crate::project_plugins::store_channel(&mut proj, &app.plugins, row)?;
     let mut ch = proj.channels.swap_remove(row);
     if ch.kind.is_sampler() {
         let lemon = app.plugins.descriptor(row).is_some_and(|d| d.name == crate::plugins::LEMON_SAMPLER);
@@ -174,6 +174,38 @@ pub(crate) mod tests {
         /// environment variable): the browser lists this folder, and a folder set by one test showed in the browser
         /// of the tests painting beside it.
         pub(crate) static ROOT: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+    }
+
+    #[test]
+    fn hosted_channel_state_is_captured_or_save_is_refused() {
+        let dir = std::env::temp_dir().join(format!("skell_channel_hosted_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut app = App::new(None);
+        app.plugins = crate::plugins::Plugins::builtins();
+        let index = app.plugins.index_of("ML Wave").unwrap();
+        let unrelated = crate::app::add_plugin_channel(&mut app.state.project, "ML Wave");
+        let selected = crate::app::add_plugin_channel(&mut app.state.project, "ML Wave");
+        app.plugins.create(unrelated, index).unwrap();
+        app.plugins.create(selected, index).unwrap();
+        let live_state = app.plugins.state(selected).unwrap();
+        assert!(!live_state.is_empty());
+        app.plugins.state_fail.insert(unrelated);
+        let file = dir.join("selected.oschannel");
+        assert_eq!(save_chosen(&mut app, selected, file.clone()).as_deref(),
+                   Some("Saved channel state selected"));
+        let saved = read(&file).unwrap();
+        let wrapper = crate::project_plugins::wrapped_channel(&saved).unwrap();
+        assert_eq!(wrapper.state, live_state);
+        let before = std::fs::read(&file).unwrap();
+
+        app.plugins.state_fail.insert(selected);
+        let msg = save_chosen(&mut app, selected, file.clone()).unwrap();
+        assert!(msg.starts_with("Channel state not saved: ML Wave could not save its settings"), "{msg}");
+        assert_eq!(std::fs::read(&file).unwrap(), before);
+        let new = dir.join("unsaved.oschannel");
+        assert!(save_chosen(&mut app, selected, new.clone()).unwrap().starts_with("Channel state not saved:"));
+        assert!(!new.exists());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     /// A channel state round trip (Lemon Studio's design): Save writes the channel, Add brings it back as the last row,

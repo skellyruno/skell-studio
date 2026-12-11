@@ -4887,6 +4887,11 @@ impl App {
         if active[2] || active[3] {self.damage_win(Win::PianoRoll);}
         crate::input_bindings::tick(self);
         crate::drop_preview::poll(self);
+        if self.state.playlist.poll_waveforms() {
+            for w in [Win::Playlist, Win::ChannelRack] {
+                if self.state.shown(w) { self.damage_win(w); }
+            }
+        }
         crate::playlist_motion::tick(self);
         if !self.state.mixer.insertion_ready && self.drag.is_none() && self.pressed.is_none() &&
             self.state.mixer.insertion_hover.is_some_and(|(_,_,since)|since.elapsed()>=std::time::Duration::from_millis(550)){
@@ -5072,7 +5077,7 @@ impl App {
         }
         // Audio clips follow their channel's stretch, pitch and the tempo (ui/playlist.md §9c). The lengths are worked
         // out, not edited: the saved copy gets them too, so a fit alone (an opened FL project) is not an unsaved change.
-        if let Some(fits) = crate::playlist::audio_fits(&self.state) {
+        if let Some(fits) = crate::playlist::defer_waves(|| crate::playlist::audio_fits(&self.state)) {
             if crate::playlist::fit_clips(&mut self.state.project.arrangements, &fits) {
                 crate::playlist::fit_clips(&mut self.saved.0.arrangements, &fits);
                 self.state.piano.dirty = true;
@@ -5385,7 +5390,7 @@ impl App {
                 motion: &app.state.motion,
                 k: 1.0,
             };
-            let overlays = views::paint_detached(&mut ui, &app.state, &info, w);
+            let overlays = crate::playlist::defer_waves(|| views::paint_detached(&mut ui, &app.state, &info, w));
             app.keep.next.clear();
             app.overlays = app.hits[overlays.min(app.hits.len())..].iter().map(|h| h.rect).collect();
         });
@@ -5433,13 +5438,14 @@ impl App {
         if self.state.native_view.is_none() {
             self.state.toolbar_actions = views::toolbar::ActionSizes::measure(canvas, self.state.toolbar.hint_bar && !self.state.bar.editing, self.state.ai.enabled, self.state.vintage_2005);
             let layout = views::toolbar::visible_layout(&self.state);
+            let gutter = if self.state.vintage_2005 || self.state.bar.editing { 0.0 } else { views::toolbar::SAFE_GUTTER };
             self.state.toolbar_required_width = crate::toolbar::natural_width(&layout, self.state.bar.editing)
-                + self.state.toolbar_actions.width(self.state.vintage_2005) + 1.0;
+                + self.state.toolbar_actions.width(self.state.vintage_2005) + gutter + 1.0;
             let width = self.state.screen.0 / views::band_k(&self.state);
             self.state.toolbar_display_layout = Some(if self.state.bar.editing || views::vintage_toolbar::active(&self.state, width) {
                 layout
             } else {
-                views::toolbar::wrap(layout, width, self.state.toolbar_actions.width(self.state.vintage_2005))
+                views::toolbar::wrap(layout, width, self.state.toolbar_actions.width(self.state.vintage_2005), gutter)
             });
         }
         crate::layout::apply_startup_layout(&mut self.state);
@@ -5488,7 +5494,7 @@ impl App {
             motion: &self.state.motion,
             k: 1.0,
         };
-        let overlays = views::paint(&mut ui, &self.state, &info);
+        let overlays = crate::playlist::defer_waves(|| views::paint(&mut ui, &self.state, &info));
         if let Some(Drag::MixSelect{to,started:true,..})=self.drag {
             if let Some(r)=ui.hits.iter().find(|h|h.action==Action::Mix(crate::mixer::MHit::Strip(to))).map(|h|h.rect) {
                 ui.c.fill_rect(Rect::new(r.x,r.y,3.0,r.h),ui.t.accent);
@@ -6545,7 +6551,7 @@ impl App {
             }
             SAct::Check(label) if crate::workspace_visibility::key(label).is_some() => {
                 crate::workspace_visibility::toggle(crate::workspace_visibility::key(label).unwrap());
-                if matches!(crate::workspace_visibility::key(label),Some("visible_plugin-tape" | "visible_plugin-hall" | "visible_plugin-plasma")){self.state.plugdb.rebuild(&self.plugins);}
+                if matches!(crate::workspace_visibility::key(label),Some("visible_plugin-tape" | "visible_plugin-hall")){self.state.plugdb.rebuild(&self.plugins);}
             }
             SAct::Button(crate::workspace_visibility::RESET) => {
                 crate::workspace_visibility::reset();
@@ -20067,7 +20073,7 @@ mod tests {
         app.state.project.channels[0].name=Some("Hi-hat loop".into());
         app.state.project.channels[0].sample_path=Some("automation-hat-fixture.wav".into());
         let peaks=(0..1500).map(|i|{let a=((i%95) as f32/95.0*7.0).exp().recip()*0.9;(-a,a)}).collect();
-        app.state.playlist.waves.borrow_mut().insert("automation-hat-fixture.wav".into(),Some(std::rc::Rc::new(pl::Wave{fine:Default::default(),rate:48000,frames:96000,per:64,peaks})));
+        app.state.playlist.waves.borrow_mut().insert("automation-hat-fixture.wav".into(),Some(std::rc::Rc::new(pl::Wave{fine:Default::default(),rate:48000,frames:96000,per:64,peaks,peak_blocks:Vec::new()})));
         pl::arr_mut(&mut app.state).clips=vec![Clip::new(384,768,2,ClipSource::Channel(0))];
         app.state.playlist.sel=vec![0];app.state.show_browser=false;
         app.state.z=vec![Win::Mixer];
@@ -25299,6 +25305,15 @@ mod tests {
         let off = shot(&mut app, &mut c);
         assert!(!off.is_empty());
         set_choice(&COLORFUL_WAVEFORMS, 2);
+        // The first draw queues spectral analysis, so wait for the real
+        // worker before testing the settled pixels rather than a placeholder.
+        let _ = shot(&mut app, &mut c);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while app.state.playlist.waveform_busy() && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            app.state.playlist.poll_waveforms();
+        }
+        assert!(!app.state.playlist.waveform_busy());
         let multiband = shot(&mut app, &mut c);
         assert_eq!(multiband.len(), off.len());
         assert!(orange(&multiband) > orange(&off) + 200, "orange-red: {} before, {} after", orange(&off), orange(&multiband));
@@ -27178,7 +27193,7 @@ mod tests {
         let audio = app.state.project.channels.iter_mut().rfind(|c| c.kind == ChannelKind::AudioClip).unwrap();
         audio.sample_path = Some("shot.wav".into());
         let peaks = (0..400).map(|i| (i as f32 / 9.0).sin().abs() * (1.0 - i as f32 / 400.0)).map(|a| (-a, a)).collect();
-        let wave = pl::Wave { fine: Default::default(), rate: 44100, frames: 400 * 64, per: 64, peaks };
+        let wave = pl::Wave { fine: Default::default(), rate: 44100, frames: 400 * 64, per: 64, peaks, peak_blocks: Vec::new() };
         app.state.playlist.waves.borrow_mut().insert("shot.wav".into(), Some(std::rc::Rc::new(wave)));
         for design in [Design::Citrus, Design::Lemon] {
             app.set_design(design, false);

@@ -99,10 +99,17 @@ impl InsertBank {
     }
 
     fn visible(&self, scroll: f32, width: f32) -> impl Iterator<Item = (u16, InsertSlot)> + '_ {
-        self.slots.iter().copied().enumerate()
-            .filter(move |(_, slot)| slot.right() > scroll && slot.offset < scroll + width)
-            .map(|(i, slot)| (i as u16 + 1, slot))
+        let (first, end) = visible_insert_range(&self.slots, scroll, width);
+        self.slots[first..end].iter().copied().enumerate()
+            .map(move |(i, slot)| ((first + i) as u16 + 1, slot))
     }
+}
+
+/// Slots are in ascending screen order, including separator gutters.
+fn visible_insert_range(slots: &[InsertSlot], scroll: f32, width: f32) -> (usize, usize) {
+    let first = slots.partition_point(|slot| slot.right() <= scroll);
+    let end = slots.partition_point(|slot| slot.offset < scroll + width).max(first);
+    (first, end)
 }
 
 pub(crate) fn channel_span(s: &State, n: u16) -> (f32, f32) {
@@ -380,7 +387,17 @@ fn cables(ui: &mut Ui, s: &State, strips: Rect, area: Rect, bottom: f32, bank: &
     let (ay, ky) = (bottom - 38.0, bottom - 40.0);
     let cur = s.selected_mixer;
     let from = (socket_x(cur), ay);
-    let sends: Vec<(u16, f64)> = (0..=mx::inserts(s)).filter(|&n| n != cur).filter_map(|n| Some((n, mx::send(s, cur, n)?))).collect();
+    // Read the selected track once; a sparse routing graph need not probe
+    // every destination and repeatedly search the mixer for its source.
+    let mut sends: Vec<(u16, f64)> = mx::track(s, cur).map_or_else(Vec::new, |track| {
+        let limit = mx::inserts(s);
+        track.routes.iter().copied()
+            .filter(|&n| n != cur && n <= limit)
+            .map(|n| (n, track.send_levels.iter().find(|(d, _)| *d == n).map_or(0.8, |&(_, l)| l)))
+            .collect()
+    });
+    sends.sort_by_key(|&(n, _)| n);
+    sends.dedup_by_key(|entry| entry.0);
     if sends.iter().any(|&(n, _)| cur == 0 || n == 0) {
         master_cable_scroll_region(ui, s, strips, area, bottom);
     }
@@ -746,7 +763,7 @@ fn strip(ui: &mut Ui, s: &State, n: u16, left: f32, bottom: f32, f: &FrameInfo, 
         ui.hit(meter, Action::Mix(MHit::Meter(n)), format!("Click to switch VU / peak meter | VU L {:+.1} / R {:+.1}", db[0], db[1]));
     }
     let name = track.and_then(|m| m.name.clone()).unwrap_or_else(|| if n == 0 { "Master".into() } else { format!("Bus {n}") });
-    let name_c = track.and_then(|m| m.color).map(|c| mix(super::rgb(c), ui.t.tx(0xe1e7eb), 0.22)).unwrap_or(if selected || also { ui.t.text } else { ui.t.tx(0xaab2b7) });
+    let name_c = track.and_then(|m| m.color).map(|c| mix(super::rgb(c), ui.t.tx(0xe1e7eb), 0.22)).unwrap_or(if selected || also { ui.t.text } else { ui.t.tx(0xc3cbd0) });
     if bus && !standard {
         let badge = Rect::new(left + 23.0, meter.bottom() + 23.0, width - 46.0, 9.0);
         let accent = tint.unwrap_or(ui.t.tx(0xa6bbc5));
@@ -1466,7 +1483,11 @@ fn channel_controls(ui:&mut Ui,s:&State,n:u16,active:Option<KnobId>,r:Rect) {
                 KnobId::Strip(_,0)=>if v==0.0{"OUT".into()}else{format!("{:.0}Hz",os_dsp::channel_strip::cut_hz(v))},
                 _=>if v==0.0{"OUT".into()}else{format!("{:.0}%",v*100.0)},
             };
-            if row>=50.0 {ui.c.text_center(console_font(ui,s,8),Rect::new(cx-18.0,y+row-12.0,36.0,9.0),ui.t.tx(0xd7d4c6),&text);}
+            if row >= 50.0 {
+                let value_width = if ids.len() == 1 { r.w * 0.54 - 4.0 } else { r.w * 0.46 - 2.0 };
+                let value_rect = Rect::new(cx - value_width / 2.0, y + row - 12.0, value_width, 10.0);
+                fitted_center(ui.c, console_font(ui,s,9), value_rect, ui.t.tx(0xe5e3d9), &text);
+            }
             if active==Some(id) && (row<50. || matches!(id,KnobId::Strip(_,3))) {
                 match id {
                     KnobId::Eq(_,_,k) => {
@@ -1601,4 +1622,25 @@ pub(crate) fn mixer_height_for_editor(height:f32)->f32{FIXED_H+(height+23.)*(REF
 // Native channel-strip and full-mixer controls share the selected finish.
 fn console_knob(ui: &mut Ui, id: KnobId, x:f32, y:f32, r:f32, value:f32, color:Color, hover:bool) {
     console_skin::knob(ui,id,x,y,r,value,color,hover);
+}
+
+#[cfg(test)]
+mod viewport_perf_tests {
+    use super::*;
+    #[test]
+    fn visible_bank_matches_original_intersection_at_fractional_scroll() {
+        let mut end = 0.0;
+        let slots: Vec<_> = (0..512).map(|i| {
+            let slot = InsertSlot { offset: end, gutter: if i % 7 == 0 { 9.0 } else { 0.0 }, width: 32.0 + (i % 5) as f32 * 13.0 };
+            end = slot.right();
+            slot
+        }).collect();
+        for scroll in [-10.0, 0.0, 32.0, 41.0, 164.5, 5000.75, end - 10.0, end + 100.0] {
+            for width in [1.0, 100.0, 1920.0] {
+                let expected: Vec<_> = slots.iter().enumerate().filter(|(_, slot)| slot.right() > scroll && slot.offset < scroll + width).map(|(i, _)| i).collect();
+                let (a, b) = visible_insert_range(&slots, scroll, width);
+                assert_eq!((a..b).collect::<Vec<_>>(), expected);
+            }
+        }
+    }
 }

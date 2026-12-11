@@ -70,12 +70,12 @@ impl Logic {
         self.poll();
         self.hits.clear();
         c.begin_frame(None);
-        c.clear(plug::BG);
+        lemon::hardware_background(c, Rect::new(0., 0., W as f32, H as f32), lemon::hardware_identity("CHOP"));
         c.fill_rect_gradient(Rect::new(0., 0., W as f32, 48.), plug::PANEL, plug::BG, 0.);
         c.fill_rrect(Rect::new(16., 15., 4., 24.), 2., brand::MAIN);
-        c.text(Font::new(24).bold(), 30., 11., brand::TEXT, "ML");
-        c.text(Font::new(24).bold(), 76., 11., brand::MAIN, "CHOP");
-        c.text(Font::new(11), 158., 21., plug::DIM, "SAMPLING INSTRUMENT");
+        c.text(Font::new(19).bold(), 30., 14., brand::TEXT, "SKELLY");
+        c.text(Font::new(24).bold(), 114., 11., brand::MAIN, "CHOP");
+        c.text(Font::new(11), 202., 21., plug::DIM, "SAMPLING INSTRUMENT");
         let d = self.params.document();
         let missing = !d.path.is_empty()
             && self.shared.audio.lock().unwrap().is_none()
@@ -114,7 +114,7 @@ impl Logic {
             .unwrap()
             .clone()
             .filter(|a| a.path == d.path);
-        lemon::plug_panel(c, Rect::new(16., 52., 1008., 62.));
+        lemon::hardware_panel(c, Rect::new(16., 52., 1008., 62.), lemon::hardware_identity("CHOP"));
         let file = std::path::Path::new(&d.path)
             .file_name()
             .map(|s| s.to_string_lossy().into_owned())
@@ -469,7 +469,7 @@ impl Logic {
         );
         self.param_view(c, Rect::new(788., 414., 90., 27.), KEYBOARD, "Keyboard");
         self.param_view(c, Rect::new(884., 414., 80., 27.), VELOCITY, "Velocity");
-        lemon::plug_panel(c, Rect::new(16., 456., 1008., 120.));
+        lemon::hardware_panel(c, Rect::new(16., 456., 1008., 120.), lemon::hardware_identity("CHOP"));
         let n = d.selected;
         let count = self.selection.count_ones();
         let scope = if count == 32 {
@@ -512,7 +512,7 @@ impl Logic {
             let def = &self.params.defs[k];
             let norm = (v - def.min) / (def.max - def.min);
             let state = self.visual_state(&Target::Param(k), false);
-            lemon::dial(
+            lemon::hardware_dial(
                 c,
                 cx,
                 518.,
@@ -522,6 +522,7 @@ impl Logic {
                 def.min < 0. && def.min == -def.max,
                 accent,
                 state,
+                lemon::hardware_identity("CHOP"),
             );
             c.text_center(
                 Font::new(11),

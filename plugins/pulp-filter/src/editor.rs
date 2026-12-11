@@ -1668,7 +1668,9 @@ mod tests {
             pm.save_png(std::path::Path::new(&dir).join(format!("{name}.png"))).unwrap();
         };
         let mut l = logic();
-        save(&mut l, "pulp_default", 1.0);
+        for (scale, name) in [(1.0, "pulp_default"), (1.25, "pulp_default_125pct"), (1.5, "pulp_default_150pct"), (2.0, "pulp_default_x2")] {
+            save(&mut l, name, scale);
+        }
         let def = r"C:\Program Files\Image-Line\FL Studio 2026\Plugins\Fruity\Effects\Fruity Love Philter\Data\Default.dat";
         if let Some(b) = std::fs::read(def).ok().filter(|b| State::from_bytes(b).is_some()) {
             l.params.set_state(b);

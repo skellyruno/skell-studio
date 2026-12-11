@@ -305,8 +305,8 @@ impl CitrusPlugin {
 }
 
 impl Plugin for CitrusPlugin {
-    const NAME: &'static str = "ML Citrus";
-    const VENDOR: &'static str = "AQUILA";
+    const NAME: &'static str = "Skelly Citrus";
+    const VENDOR: &'static str = "Skelly Audio";
     const URL: &'static str = "";
     const EMAIL: &'static str = "";
     const VERSION: &'static str = env!("CARGO_PKG_VERSION");
@@ -458,7 +458,7 @@ impl Plugin for CitrusPlugin {
 
 impl ClapPlugin for CitrusPlugin {
     const CLAP_ID: &'static str = "org.openstudio.citrus";
-    const CLAP_DESCRIPTION: Option<&'static str> = Some("AQUILA's six-operator synthesizer");
+    const CLAP_DESCRIPTION: Option<&'static str> = Some("Skelly Audio's six-operator synthesizer");
     const CLAP_MANUAL_URL: Option<&'static str> = None;
     const CLAP_SUPPORT_URL: Option<&'static str> = None;
     const CLAP_FEATURES: &'static [ClapFeature] = &[ClapFeature::Instrument, ClapFeature::Synthesizer, ClapFeature::Stereo];

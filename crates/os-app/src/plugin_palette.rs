@@ -172,7 +172,7 @@ fn format_text(e: &Entry) -> &'static str {
 /// (only another field holds it).
 fn rank(e: &Entry, effect: bool, q: &str, words: &[&str]) -> Option<u8> {
     let label = e.label.to_lowercase();
-    let fields = [label.as_str(), &e.vendor.to_lowercase(), &category_text(e, effect).to_lowercase(), format_text(e)];
+    let fields = [label.as_str(), &e.name.to_lowercase(), &e.vendor.to_lowercase(), &category_text(e, effect).to_lowercase(), format_text(e)];
     if !words.iter().all(|w| fields.iter().any(|f| f.contains(w))) {
         return None;
     }
@@ -185,6 +185,34 @@ fn rank(e: &Entry, effect: bool, q: &str, words: &[&str]) -> Option<u8> {
     } else {
         3
     })
+}
+
+/// Per-database snapshot: row indices must remain valid even if a caller
+/// edits the lists directly, so compare the actual catalog, not just its length.
+#[derive(Debug, Default)]
+pub(crate) struct RowsCache {
+    snapshot: Option<(db::Lists, (bool, bool), MenuView, String, std::rc::Rc<Vec<Row>>)>,
+}
+
+impl RowsCache {
+    pub(crate) fn clear(&mut self) { self.snapshot = None; }
+}
+
+/// Share the same ranked rows between list painting and the count footer.
+/// A steady frame does not allocate, lowercase, sort or rebuild the rows.
+pub(crate) fn cached_rows(s: &State) -> std::rc::Rc<Vec<Row>> {
+    let kinds = shown_kinds(&s.palette);
+    let mode = s.plugdb.prefs.menu_view;
+    let query = &s.palette.query;
+    let mut cache = s.plugdb.palette_cache.borrow_mut();
+    if let Some((catalog, k, m, q, result)) = &cache.snapshot {
+        if *k == kinds && *m == mode && q == query && catalog == &s.plugdb.lists {
+            return result.clone();
+        }
+    }
+    let result = std::rc::Rc::new(rows(s));
+    cache.snapshot = Some((s.plugdb.lists.clone(), kinds, mode, query.clone(), result.clone()));
+    result
 }
 
 /// The list's rows (§6.2, §6.3).
@@ -566,6 +594,25 @@ mod tests {
         }
         app.state.plugdb.rebuild(&app.plugins);
         app
+    }
+
+    #[test]
+    fn steady_palette_reuses_rows_and_invalidates_on_catalog_and_query_changes() {
+        let mut app = app();
+        let first = cached_rows(&app.state);
+        assert!(std::rc::Rc::ptr_eq(&first, &cached_rows(&app.state)));
+        app.state.palette.scroll = 100.0;
+        assert!(std::rc::Rc::ptr_eq(&first, &cached_rows(&app.state)));
+        app.state.palette.query = "delay".into();
+        let search = cached_rows(&app.state);
+        assert!(!std::rc::Rc::ptr_eq(&first, &search));
+        assert_eq!(&*search, &rows(&app.state));
+        app.state.plugdb.lists.fx.clear();
+        let changed = cached_rows(&app.state);
+        assert!(!std::rc::Rc::ptr_eq(&search, &changed));
+        assert_eq!(&*changed, &rows(&app.state));
+        app.state.plugdb.rebuild(&app.plugins);
+        assert_eq!(&*cached_rows(&app.state), &rows(&app.state));
     }
 
     fn type_text(app: &mut App, t: &str) {

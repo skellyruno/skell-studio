@@ -1161,6 +1161,8 @@ pub struct Engine {
     /// Mixer tracks in processing order: every track before the tracks it sends to.
     order: Vec<usize>,
     mpe:Vec<(usize,crate::mpe::Playback)>,
+    mpe_messages: Vec<[u8; 3]>,
+    mpe_ranges: Vec<(usize, std::ops::Range<usize>)>,
     triggers: Vec<Trigger>,
     next_trigger: usize,
     /// The main swing in force (0..=128): the project's, or what automation last set (`set_swing`); and whether a
@@ -1275,6 +1277,8 @@ pub struct Engine {
     /// instrument (spec: audio/note-rules.md).
     inst_notes: Vec<(usize, u32, notes::Note)>,
     note_voices: Vec<notes::Voices>,
+    /// Immutable for this engine graph; rebuilt with the channel state off the audio thread.
+    note_rules: Vec<notes::Rules>,
     /// Per instrument channel: the frames of the ticks its instrument missed (still busy after `BUSY_WAIT`) and the
     /// notes it missed (channel, note); both are made up when it is reached again, so it stays in time with the song.
     inst_owed: Vec<usize>,
@@ -1299,6 +1303,8 @@ pub struct Engine {
     /// The value last handed on per automation target (a value is passed on only when it differs), and the tick from
     /// which values are set in place rather than smoothed (playback's first tick after a start, seek or loop).
     auto_last: Vec<(os_model::target::Target, i64)>,
+    /// Scratch for the winning value per target; retained between ticks.
+    auto_values: Vec<(os_model::target::Target, i64, bool)>,
     auto_from: u64,
     /// Controller links from slots to targets (spec: plugins/lemon-peak-controller.md "Links").
     ctl_links: Vec<controllers::CtlLink>,
@@ -1776,6 +1782,7 @@ impl Engine {
         };
         let mut pdc = pdc::Pdc::new(channels.len(), tracks.iter().map(|t| t.slot_on));
         pdc.manual = project.pdc_off;
+        let note_rules = channels.iter().map(|c| c.rules).collect();
         Engine {
             frozen_instrument_rows,
             peak_links: project.peak_links.iter().copied().map(|l|(l,0.)).collect(),
@@ -1790,6 +1797,7 @@ impl Engine {
             autos,
             curves,
             auto_last: Vec::new(),
+            auto_values: Vec::new(),
             auto_from: 0,
             ctl_links: controllers::links(project),
             init,
@@ -1798,6 +1806,8 @@ impl Engine {
             bus: vec![Vec::new(); tracks.len()],
             tracks,
             order,
+            mpe_messages: Vec::with_capacity(mpe.len().saturating_mul(256)),
+            mpe_ranges: Vec::with_capacity(mpe.len()),
             mpe,
             swing: project.swing.unwrap_or(0).min(128),
             swung: triggers.iter().any(|t| t.swing.is_some()),
@@ -1865,6 +1875,7 @@ impl Engine {
             inst_tuning: Vec::new(),
             inst_notes: Vec::with_capacity(64),
             note_voices: vec![notes::Voices::default(); project.channels.len()],
+            note_rules,
             inst_owed: Vec::new(),
             inst_missed: Vec::new(),
             busy_until: None,
@@ -2040,11 +2051,29 @@ impl Engine {
     /// next tick as it came; a channel without one takes pitch bend (0xE0) as a bend of ±`bend_cents` from the centre
     /// on top of its pitch, and ignores the rest.
     pub fn midi(&mut self, channel: usize, bytes: [u8; 3], bend_cents: f64) {
-        if let Some((_,p))=self.mpe.iter_mut().find(|p|p.0==channel){let events=p.live_message(bytes);let children=self.channels.get(channel).map(|c|c.stack.clone()).unwrap_or_default();for b in events{self.midi_one(channel,b,0.);for &child in &children{self.midi_one(child,b,0.);}}return;}
-
-        let children=self.channels.get(channel).map(|c|c.stack.clone()).unwrap_or_default();
-        for child in children {self.midi_one(child,bytes,bend_cents);}
-        self.midi_one(channel,bytes,bend_cents);
+        if let Some((_, p)) = self.mpe.iter_mut().find(|p| p.0 == channel) {
+            self.mpe_messages.clear();
+            p.live_message_into(bytes, &mut self.mpe_messages);
+            self.dispatch_mpe(channel, 0..self.mpe_messages.len());
+            return;
+        }
+        let children = self.channels.get(channel).map_or(0, |c| c.stack.len());
+        for j in 0..children {
+            let child = self.channels[channel].stack[j];
+            self.midi_one(child, bytes, bend_cents);
+        }
+        self.midi_one(channel, bytes, bend_cents);
+    }
+    fn dispatch_mpe(&mut self, row: usize, range: std::ops::Range<usize>) {
+        let children = self.channels.get(row).map_or(0, |c| c.stack.len());
+        for at in range {
+            let b = self.mpe_messages[at];
+            self.midi_one(row, b, 0.);
+            for j in 0..children {
+                let child = self.channels[row].stack[j];
+                self.midi_one(child, b, 0.);
+            }
+        }
     }
     fn midi_one(&mut self, channel: usize, bytes:[u8;3],bend_cents:f64){
         let Some(ch) = self.channels.get_mut(channel) else { return };
@@ -2087,18 +2116,24 @@ impl Engine {
     }
     fn audition_tick(&mut self,frames:usize){
         let count=self.audition.partition_point(|n|n.0<=self.audition_frame);
-        let events:Vec<_>=self.audition.drain(..count).collect();
-        for (_,ch,key,vel) in events {
+        // The due events are Copy. Note dispatch does not mutate this schedule,
+        // so avoid allocating a temporary vector on the audio thread.
+        for i in 0..count {
+            let (_,ch,key,vel) = self.audition[i];
             if vel==0 {if let Some(i)=self.audition_held.iter().position(|p|*p==(ch,key)){self.audition_held.remove(i);self.note_off(ch,key);}}
             else if !self.sounding.iter().any(|&(c,k,_)|c==ch&&k==key){self.note_on(ch,key,vel);self.audition_held.push((ch,key));}
         }
+        self.audition.drain(..count);
         self.audition_frame=self.audition_frame.saturating_add(frames as u64);
     }
 
     pub fn note_for(&mut self, channel: usize, key: u16, velocity: u8, frames: u64) {
-        let children=self.channels.get(channel).map(|c|c.stack.clone()).unwrap_or_default();
+        let children = self.channels.get(channel).map_or(0, |c| c.stack.len());
         self.note_for_one(channel,key,velocity,frames);
-        for child in children {self.note_for_one(child,key,velocity,frames);}
+        for j in 0..children {
+            let child = self.channels[channel].stack[j];
+            self.note_for_one(child,key,velocity,frames);
+        }
     }
     fn note_for_one(&mut self,channel:usize,key:u16,velocity:u8,frames:u64){
         if !self.has_instrument(channel) {
@@ -2365,9 +2400,12 @@ impl Engine {
     /// `note_on` on MIDI channel `midi` (0..15): an instrument channel's plugin gets the note, and its end, on it (MIDI
     /// channel through, spec: ui/channel-rack.md §18); other channels ignore it. A stacked channel's children play too.
     pub fn note_on_midi(&mut self, channel: usize, key: u16, velocity: u8, midi: u8) {
-        let children=self.channels.get(channel).map(|c|c.stack.clone()).unwrap_or_default();
+        let children = self.channels.get(channel).map_or(0, |c| c.stack.len());
         self.note_on_one(channel,key,velocity,midi);
-        for child in children {self.note_on_one(child,key,velocity,midi);}
+        for j in 0..children {
+            let child = self.channels[channel].stack[j];
+            self.note_on_one(child,key,velocity,midi);
+        }
     }
     fn note_on_one(&mut self,channel:usize,key:u16,velocity:u8,midi:u8){
         let Some(ch) = self.channels.get(channel) else { return };
@@ -2420,9 +2458,12 @@ impl Engine {
 
     /// Release a live note with a short fade.
     pub fn note_off(&mut self, channel: usize, key: u16) {
-        let children=self.channels.get(channel).map(|c|c.stack.clone()).unwrap_or_default();
+        let children = self.channels.get(channel).map_or(0, |c| c.stack.len());
         self.note_off_one(channel,key);
-        for child in children {self.note_off_one(child,key);}
+        for j in 0..children {
+            let child = self.channels[channel].stack[j];
+            self.note_off_one(child,key);
+        }
     }
     fn note_off_one(&mut self,channel:usize,key:u16){
         if self.has_instrument(channel) && self.sounding.iter().any(|&(c, k, end)| c == channel && k == key && end == u64::MAX) {
@@ -2671,7 +2712,7 @@ impl Engine {
             }
             CtlTo::Target(t) => {
                 if let Some(v) = point_level(t, e.value) {
-                    self.set_auto_values(vec![(t, (v * 1_073_741_824.0).round() as i64)], len);
+                    self.set_auto_value(t, (v * 1_073_741_824.0).round() as i64, len);
                 }
             }
             CtlTo::Param(t, Some(v)) => self.params.point(t, v),
@@ -3085,21 +3126,34 @@ impl Engine {
         use os_model::target::Target;
         self.params.ticks.clear();
         self.params.point_ticks();
+        let now = self.tick;
+        // Pattern control points can queue values even without playlist automation
+        // clips. Deliver them before the empty-clip fast path. Compact in place,
+        // preserving the order of due and future events without partition allocations.
+        if self.pdc.waiting.iter().any(|w| w.0 <= now) {
+            let mut waiting = std::mem::take(&mut self.pdc.waiting);
+            let mut keep = 0;
+            for read in 0..waiting.len() {
+                let event = waiting[read];
+                let (at, target, n, starts_here) = event;
+                if at <= now {
+                    self.auto_value(target, n, if starts_here { 0 } else { len.max(1) as u32 });
+                } else {
+                    waiting[keep] = event;
+                    keep += 1;
+                }
+            }
+            waiting.truncate(keep);
+            // Preserve any events queued during delivery, after the older events.
+            waiting.append(&mut self.pdc.waiting);
+            self.pdc.waiting = waiting;
+        }
         if self.autos.is_empty() {
             return;
         }
-        let now = self.tick;
-        // Values held back for late audio whose tick has come, before this tick's own (spec:
-        // audio/delay-compensation.md "Automation waits for late audio").
-        if self.pdc.waiting.iter().any(|w| w.0 <= now) {
-            let (due, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut self.pdc.waiting).into_iter().partition(|w| w.0 <= now);
-            self.pdc.waiting = rest;
-            for (_, target, n, starts_here) in due {
-                self.auto_value(target, n, if starts_here { 0 } else { len.max(1) as u32 });
-            }
-        }
         let b = os_model::curve::tick_step(self.ppq);
-        let mut values: Vec<(Target, i64, bool)> = Vec::new();
+        let mut values: Vec<(Target, i64, bool)> = std::mem::take(&mut self.auto_values);
+        values.clear();
         for a in self.autos.iter_mut().rev() {
             // Where clips on one target overlap, the latest decides that target.
             if now < a.start || now >= a.end || a.targets.iter().all(|t| values.iter().any(|v| v.0 == *t)) {
@@ -3135,7 +3189,7 @@ impl Engine {
             }
         }
         let len = if now == self.auto_from { 0 } else { len.max(1) as u32 };
-        for (target, value, starts_here) in values {
+        for (target, value, starts_here) in values.drain(..) {
             let wait = if len == 0 { 0 } else { self.wait_ticks(target) };
             if wait > 0 {
                 self.pdc.waiting.push((self.tick + wait, target, value, starts_here));
@@ -3143,20 +3197,19 @@ impl Engine {
                 self.auto_value(target, value, if starts_here { 0 } else { len });
             }
         }
+        self.auto_values = values;
     }
 
-    /// Passes automation values (2^30 = 1) on to their targets, each only when it differs from the one last passed on;
+    /// Passes an automation value (2^30 = 1) on to its target, only when it differs from the one last passed on;
     /// `len`: the ticks volumes and pans glide over (0 = set in place). A value for a mixer track or slot whose audio
     /// is late waits the whole ticks that fit into the lateness; nothing waits on playback's first tick (spec:
     /// audio/delay-compensation.md "Automation waits for late audio").
-    fn set_auto_values(&mut self, values: Vec<(os_model::target::Target, i64)>, len: u32) {
-        for (target, n) in values {
-            let wait = if len == 0 { 0 } else { self.wait_ticks(target) };
-            if wait > 0 {
-                self.pdc.waiting.push((self.tick + wait, target, n, false));
-            } else {
-                self.auto_value(target, n, len);
-            }
+    fn set_auto_value(&mut self, target: os_model::target::Target, n: i64, len: u32) {
+        let wait = if len == 0 { 0 } else { self.wait_ticks(target) };
+        if wait > 0 {
+            self.pdc.waiting.push((self.tick + wait, target, n, false));
+        } else {
+            self.auto_value(target, n, len);
         }
     }
 
@@ -3188,10 +3241,6 @@ impl Engine {
                 if let Some(ch) = self.channels.get_mut(usize::from(c)) {
                     ch.glide(None, Some(f64::from(os_dsp::level::knob(r12800 - 6400, os_dsp::level::R6400))), len);
                 }
-            }
-            Target::MainPitch => {
-                let cents=(2400.0*v-1200.0).round().clamp(-1200.0,1200.0) as i32;
-                for ch in &mut self.channels {if ch.main_follow{ch.main=Some(cents + ch.main_offset);ch.retune(ch.knob);}}
             }
             Target::ChannelPitch(c) => {
                 if let Some(ch) = self.channels.get_mut(usize::from(c)) {
@@ -3286,9 +3335,14 @@ impl Engine {
     /// that follows it has its pitch worked out again and its sounding voices follow, as for a change of the channel's
     /// own pitch; a channel that does not follow it is not touched.
     fn set_main_pitch(&mut self, cents: i32) {
-        for ch in self.channels.iter_mut().filter(|c| c.main.is_some_and(|m| m != cents)) {
-            ch.main = Some(cents);
-            ch.retune(ch.knob);
+        // A channel follows main pitch only when enabled. Keep the saved
+        // follow offset and avoid unnecessary voice retunes.
+        for ch in self.channels.iter_mut().filter(|c| c.main_follow) {
+            let pitched = cents.saturating_add(ch.main_offset);
+            if ch.main != Some(pitched) {
+                ch.main = Some(pitched);
+                ch.retune(ch.knob);
+            }
         }
     }
 
@@ -3556,9 +3610,22 @@ impl Engine {
         let song_end = !self.looping && !self.live_only && self.end_tick > 0 && tick + 1 == self.end_tick;
         self.release_notes(tick, song_end);
         self.start_notes(tick);
-        let mut mpe_events=vec![];
-        for (row,p) in &mut self.mpe{p.pitch_offset=self.channels.get(*row).map_or(0.,ChannelState::hosted_shift);let on=!self.live_only&&self.channels.get(*row).is_some_and(|c|c.enabled);for b in p.tick(tick,on){mpe_events.push((*row,b));}}
-        for(row,b)in mpe_events{let children=self.channels.get(row).map(|c|c.stack.clone()).unwrap_or_default();self.midi_one(row,b,0.);for child in children{self.midi_one(child,b,0.);}}
+        self.mpe_messages.clear();
+        self.mpe_ranges.clear();
+        for (row, p) in &mut self.mpe {
+            p.pitch_offset = self.channels.get(*row).map_or(0., ChannelState::hosted_shift);
+            let on = !self.live_only && self.channels.get(*row).is_some_and(|c| c.enabled);
+            let start = self.mpe_messages.len();
+            p.tick_into(tick, on, &mut self.mpe_messages);
+            let end = self.mpe_messages.len();
+            if start != end { self.mpe_ranges.push((*row, start..end)); }
+        }
+        // Compute all channels' expressions before dispatch, as before. Only
+        // copy MIDI bytes and layer indices; midi_one never changes the stack.
+        for i in 0..self.mpe_ranges.len() {
+            let (row, range) = self.mpe_ranges[i].clone();
+            self.dispatch_mpe(row, range);
+        }
 
         self.audition_tick(len);
         if let Some(v)=&mut self.vocal_audition{v.mix(&mut self.bus[0][..len*2]);if !v.active(){self.vocal_audition=None;}}
@@ -3801,7 +3868,7 @@ impl Engine {
                 self.start_trigger(t, step);
             }
         }
-        let mut slides = Vec::new();
+        let first = self.next_trigger;
         while let Some(t) = self.triggers.get(self.next_trigger).copied() {
             if t.tick > tick {
                 break;
@@ -3811,7 +3878,7 @@ impl Engine {
                 continue;
             }
             if t.slide {
-                slides.push(t);
+                continue;
             } else if self.channels[t.channel].layer.is_some() {
                 self.hand_on(t, step);
             } else {
@@ -3819,8 +3886,11 @@ impl Engine {
             }
         }
         // Slide notes take effect after the tick's note starts (spec: audio/timing.md "What a tick does").
-        for t in slides {
-            self.start_slide(t);
+        // The immutable schedule already holds these events; replay the
+        // consumed range instead of allocating a temporary slide vector.
+        for i in first..self.next_trigger {
+            let t = self.triggers[i];
+            if t.tick == tick && t.slide { self.start_slide(t); }
         }
         self.step_slides();
     }
@@ -3835,9 +3905,12 @@ impl Engine {
     /// A slide note on a layer moves the voices the layer's notes started, on all its children; a slide note on a
     /// child does not move those (spec: audio/note-rules.md "Layer channels").
     fn start_slide(&mut self, t: Trigger) {
-        let children=self.channels[t.channel].stack.clone();
+        let children = self.channels[t.channel].stack.len();
         self.start_slide_one(t);
-        for child in children {self.start_slide_one(Trigger{channel:child,..t});}
+        for j in 0..children {
+            let child = self.channels[t.channel].stack[j];
+            self.start_slide_one(Trigger{channel:child,..t});
+        }
     }
     fn start_slide_one(&mut self,t:Trigger){
         let n = t.end.map_or(0, |e| e.saturating_sub(t.tick)).min(u64::from(u32::MAX - 1)) as u32;
@@ -3900,9 +3973,12 @@ impl Engine {
 
     /// Starts one note or audio clip: a voice of the engine's sampler, or a note at the channel's instrument.
     fn start_trigger(&mut self, t: Trigger, step: u64) {
-        let children=self.channels[t.channel].stack.clone();
+        let children = self.channels[t.channel].stack.len();
         self.start_trigger_one(t,step);
-        for child in children {self.start_trigger_one(Trigger{channel:child,..t},step);}
+        for j in 0..children {
+            let child = self.channels[t.channel].stack[j];
+            self.start_trigger_one(Trigger{channel:child,..t},step);
+        }
     }
     fn start_trigger_one(&mut self,t:Trigger,step:u64){
         // A channel that is off starts no notes (`switch_channel`); an audio clip starts, silenced by its level.
@@ -4065,9 +4141,8 @@ impl Engine {
             });
         }
         self.inst_events.sort_by_key(|e| e.off);
-        let rules: Vec<notes::Rules> = self.channels.iter().map(|c| c.rules).collect();
         self.note_voices.resize(self.channels.len(), notes::Voices::default());
-        notes::apply(&self.inst_events, &rules, &mut self.note_voices, n as u32, &mut self.inst_notes);
+        notes::apply(&self.inst_events, &self.note_rules, &mut self.note_voices, n as u32, &mut self.inst_notes);
         let held = !self.inst_offs.is_empty()
             || self.sounding.iter().any(|&(c, _, end)| end == u64::MAX && self.channels.get(c).is_some_and(|ch| ch.instrument.0.is_some()));
         if held || !self.inst_events.is_empty() {
@@ -4150,12 +4225,10 @@ impl Engine {
                 if target >= self.bus.len() {
                     break;
                 }
-                let mut buf = aux.clone();
                 if let Some(pad) = self.pdc.aux_pad.get_mut(c).and_then(|pads| pads.get_mut(p)) {
-                    pad.run(&mut buf);
-                }
-                for (x, s) in self.bus[target].iter_mut().zip(&buf) {
-                    *x += *s;
+                    pad.add_to(aux, &mut self.bus[target]);
+                } else {
+                    for (x, s) in self.bus[target].iter_mut().zip(aux) { *x += *s; }
                 }
             }
         }
@@ -5969,6 +6042,36 @@ mod tests {
         let sound=render(p.clone());assert!(sound>0.001);
         let mut muted=p.clone();muted.mixer[2].volume=Some(0.);assert!(render(muted)<1e-6,"aux follows its destination fader");
         let mut main_muted=p;main_muted.mixer[1].volume=Some(0.);assert!(render(main_muted)>0.001,"aux bypasses the main output track");
+    }
+
+    #[test]
+    fn render_note_rules_are_prepared_and_rebuilt_with_the_graph() {
+        let mut p = project(vec![], vec![]);
+        p.channels = (0..256).map(|i| {
+            let mut c = channel();
+            c.index = i;
+            c.misc.max_poly = u32::from(i % 8);
+            c
+        }).collect();
+        let mut lib = SampleLibrary::default();
+        let mut e = Engine::new(&p, &mut lib, 48000, PlayMode::Pattern(1));
+        e.clear_schedule();
+        e.set_awake(true);
+        let ptr = e.note_rules.as_ptr();
+        assert_eq!(e.note_rules.len(), 256);
+        assert!(e.note_rules.iter().zip(&e.channels).all(|(r, c)| *r == c.rules));
+        let mut out = [0.0; 512];
+        for _ in 0..128 { e.process(&mut out); }
+        assert_eq!(e.note_rules.as_ptr(), ptr);
+        p.channels[5].misc.max_poly = 16;
+        p.channels[5].misc.mono = true;
+        let mut next = Engine::new(&p, &mut lib, 48000, PlayMode::Pattern(1));
+        next.clear_schedule();
+        next.continue_from(&mut e);
+        assert_eq!(next.note_rules[5].max, 16);
+        assert!(next.note_rules[5].mono);
+        assert!(next.note_rules.iter().zip(&next.channels).all(|(r, c)| *r == c.rules));
+        next.process(&mut out);
     }
 
     #[test]
@@ -7914,6 +8017,27 @@ mod tests {
     }
 
     #[test]
+    fn main_pitch_automation_preserves_follow_offsets_and_ignores_opt_outs() {
+        let mut p = project(vec![], vec![]);
+        p.main_pitch = Some(100);
+        p.channels[0].misc.pitch_follow_offset = 75;
+        p.channels.push(channel());
+        p.channels[1].misc.main_pitch = false;
+        let mut engine = Engine::new(&p, &mut SampleLibrary::new(None), 48_000, PlayMode::Song);
+        assert_eq!(engine.channels[0].main, Some(175));
+        assert_eq!(engine.channels[1].main, None);
+        engine.auto_value(os_model::target::Target::MainPitch,
+            (0.75 * 1_073_741_824.0) as i64, 1);
+        assert_eq!(engine.channels[0].main, Some(675),
+            "automation must include the saved +75 cent follow offset");
+        assert_eq!(engine.channels[1].main, None,
+            "channels opted out of main pitch must not be retuned");
+        engine.auto_value(os_model::target::Target::MainPitch,
+            (0.5 * 1_073_741_824.0) as i64, 1);
+        assert_eq!(engine.channels[0].main, Some(75));
+    }
+
+    #[test]
     fn main_pitch_moved_while_playing_retunes_hosted_notes() {
         use os_model::{Clip, ClipSource};
         #[derive(Default)]
@@ -9184,6 +9308,38 @@ mod tests {
         fn reset_fx(&mut self) {
             self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         }
+    }
+
+    #[test]
+    fn delayed_pattern_automation_without_playlist_clips_is_delivered_in_order() {
+        use os_model::target::Target;
+        let mut p = Project::default();
+        p.mixer = (0..3).map(os_model::MixerTrack::new).collect();
+        let mut e = Engine::new(&p, &mut SampleLibrary::default(), 48000, PlayMode::Song);
+        assert!(e.autos.is_empty());
+        let target = Target::MixerVolume(1);
+        e.pdc.waiting.reserve(8);
+        e.pdc.waiting.extend([
+            (10, target, 268435456, true),
+            (12, target, 805306368, false),
+            (10, target, 536870912, false),
+        ]);
+        let capacity = e.pdc.waiting.capacity();
+        let address = e.pdc.waiting.as_ptr();
+        e.tick = 10;
+        e.run_automation(64);
+        assert_eq!(e.tracks[1].vol, 8000);
+        assert_eq!(e.pdc.waiting, [(12, target, 805306368, false)]);
+        assert_eq!(e.pdc.waiting.capacity(), capacity);
+        assert_eq!(e.pdc.waiting.as_ptr(), address);
+        e.tick = 11;
+        e.run_automation(64);
+        assert_eq!(e.tracks[1].vol, 8000);
+        e.tick = 12;
+        e.run_automation(64);
+        assert_eq!(e.tracks[1].vol, 12000);
+        assert!(e.pdc.waiting.is_empty());
+        assert_eq!(e.pdc.waiting.as_ptr(), address);
     }
 
     #[test]
@@ -11079,16 +11235,19 @@ mod tests {
             }
         }
         for parallel in [false,true] {
-            let mut p=song(vec![],vec![]);p.mixer=(0..2).map(os_model::MixerTrack::new).collect();
+            // Two independent inserts feeding the master give the graph parallel width.
+            let mut p=song(vec![],vec![]);p.mixer=(0..3).map(os_model::MixerTrack::new).collect();
             p.mixer[0].strip=[65535,65535,65535,65535,65535,5,3];
             p.mixer[0].eq[0][0]=1800;p.mixer[0].eq[1][0]=-1800;
             let mut lib=SampleLibrary::new(None);
             let mut e=Engine::new(&p,&mut lib,48000,PlayMode::Song);
+            e.set_threads(parallel.then(|| crate::parallel::Pool::new(2, None)));
             let seen=Arc::new(Mutex::new(Vec::new()));
             e.set_effect(0,0,Arc::new(Mutex::new(Observe(seen.clone()))));
             let input:Vec<f32>=(0..128).flat_map(|i|{let x=0.2*(i as f32*0.2).sin();[x,-x]}).collect();
-            e.bus[0]=input.clone();e.bus[1]=vec![0.;input.len()];
+            e.bus[0]=input.clone();e.bus[1]=vec![0.;input.len()];e.bus[2]=vec![0.;input.len()];
             let song=e.transport_at(0);e.mix(128,&song);
+            assert_eq!(e.multicore.ran, u64::from(parallel), "exercise both mixer paths");
             assert_eq!(*seen.lock().unwrap(),input,"master plugin must receive audio without native EQ/strip processing");
             assert!(e.bus[0].iter().any(|x|x.abs()>0.01));
         }

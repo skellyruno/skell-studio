@@ -240,6 +240,17 @@ impl Spring {
     /// whether it has come to rest (then it sits exactly on the target). Stepped in substeps of at most 4 ms, so a
     /// slow frame can't make it unstable.
     pub fn step(&mut self, dt: f64, hz: f64, zeta: f64, rest: f64) -> bool {
+        // Returning from a suspended/background window must not integrate minutes
+        // of missed frames. Snap after a long stall; ordinary frames keep the
+        // existing spring and its damping.
+        if !dt.is_finite() || dt >= 2.0 {
+            self.x = self.target;
+            self.v = 0.0;
+            return true;
+        }
+        if dt <= 0.0 {
+            return self.x == self.target && self.v == 0.0;
+        }
         let w = std::f64::consts::TAU * hz;
         let n = (dt / 0.004).ceil().max(1.0) as usize;
         let h = dt / n as f64;
@@ -410,6 +421,19 @@ mod tests {
         }
         assert!(max > 130.0, "overshoots: {max}");
         assert!(settled.is_some() && !s.moving());
+    }
+
+    #[test]
+    fn spring_recovers_from_suspended_window_without_catch_up() {
+        let mut spring = Spring::at(0.0);
+        spring.target = 100.0;
+        assert!(!spring.step(0.016, 8.0, 1.0, 0.05));
+        assert!(spring.x > 0.0 && spring.x < 100.0);
+        assert!(spring.step(3600.0, 8.0, 1.0, 0.05));
+        assert_eq!((spring.x, spring.v), (100.0, 0.0));
+        spring.target = 10.0;
+        assert!(spring.step(f64::NAN, 8.0, 1.0, 0.05));
+        assert_eq!((spring.x, spring.v), (10.0, 0.0));
     }
 
     /// Mouse right at a steady 1000 px/s: the tag leans left (its bottom trails) by about 20 degrees; stopped, it swings

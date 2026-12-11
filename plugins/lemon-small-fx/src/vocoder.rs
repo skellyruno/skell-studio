@@ -163,9 +163,9 @@ const CONTROLS: [Control; 17] = [
 ];
 
 pub const SPEC: &Spec = &Spec {
-    name: "Lemon Vocoder",
+    name: "Skelly Vocoder",
     word: "VOCODER",
-    about: "AQUILA's vocoder",
+    about: "Skelly Audio's vocoder",
     settings: &SETTINGS,
     version: None,
     any_version: false,

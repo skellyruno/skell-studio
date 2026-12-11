@@ -24,14 +24,14 @@ pub const PLUGINS: f32 = 0.5;
 pub const LOADING: f32 = 0.62;
 pub const LOADED: f32 = 0.96;
 
-const FADE_IN: f32 = 0.3;
-const FOLLOW: f32 = 0.18;
-const TOP_UP: f32 = 0.4;
-const POP: (f32, f32) = (0.4, 0.8);
-const FADE_OUT: (f32, f32) = (1.0, 1.3);
+const FADE_IN: f32 = 0.12;
+const FOLLOW: f32 = 0.05;
+const TOP_UP: f32 = 0.12;
+const POP: (f32, f32) = (0.12, 0.22);
+const FADE_OUT: (f32, f32) = (0.22, 0.40);
 /// Seconds from the splash opening: a quicker startup still sees the gauge fill until the first; one taking longer
 /// than the second does not keep the splash up.
-const EARLIEST: f32 = 1.5;
+const EARLIEST: f32 = 0.35;
 const LONGEST: f32 = 120.0;
 
 /// Whether this start shows the splash.
@@ -243,6 +243,21 @@ fn device(scale: f32) -> (u32, u32) {
     ((SIZE.0 * scale).round().max(1.0) as u32, (SIZE.1 * scale).round().max(1.0) as u32)
 }
 
+/// Space the two text cells by real font metrics at the current DPI.
+fn brand_layout(cv: &mut Canvas) -> (Font, f32, f32) {
+    let mut size = 36;
+    loop {
+        let f = Font::new(size);
+        let title_y = 314.0;
+        let caption_y = title_y + cv.line_height(f) + 10.0;
+        let bottom = caption_y + cv.line_height(Font::new(13));
+        if size <= 20 || (bottom <= 397.0 && cv.text_width(f, "SKELL") + 9.0 + cv.text_width(f, "STUDIO") <= 350.0) {
+            return (f, title_y, caption_y);
+        }
+        size -= 1;
+    }
+}
+
 struct Painter {
     frame: Canvas,
 }
@@ -267,7 +282,7 @@ impl Painter {
         cv.fill_rrect(os_ui::Rect::new(204.0, 52.0, 92.0, 4.0), 2.0, glow);
         crate::icons::logo(cv, 250.0, 189.0, 89.0 * look.scale, green);
 
-        let f = Font::new(42);
+        let (f, title_y, caption_y) = brand_layout(cv);
         let white = Color::rgb(0xf0f5ed);
         let title = "SKELL";
         let suffix = "STUDIO";
@@ -275,12 +290,12 @@ impl Painter {
         let a = cv.text_width(f, title);
         let b = cv.text_width(f, suffix);
         let start = (SIZE.0 - a - b - gap) / 2.0;
-        cv.text(f, start, 324.0, white, title);
-        cv.text(f, start + a + gap, 324.0, green, suffix);
+        cv.text(f, start, title_y, white, title);
+        cv.text(f, start + a + gap, title_y, green, suffix);
         let caption = "CREATE WITHOUT LIMITS";
         let small = Font::new(13);
         let caption_width = cv.text_width(small, caption);
-        cv.text(small, (SIZE.0 - caption_width) / 2.0, 357.0, Color::rgb(0xb1c4ac), caption);
+        cv.text(small, (SIZE.0 - caption_width) / 2.0, caption_y, Color::rgb(0xb1c4ac), caption);
 
         let span = 248.0;
         let x = (SIZE.0 - span) / 2.0;
@@ -930,8 +945,13 @@ mod tests {
 
     #[test]
     fn splash_preserves_clear_background_and_shows_loading_progress() {
-        for scale in [1.0, 2.0] {
+        for scale in [1.0, 1.25, 1.5, 2.0] {
             let mut painter = Painter::new(scale).unwrap();
+            let cv = &mut painter.frame;
+            let (font, title_y, caption_y) = brand_layout(cv);
+            assert!(title_y + cv.line_height(font) + 9.0 <= caption_y);
+            assert!(caption_y + cv.line_height(Font::new(13)) <= 397.0);
+            assert!(cv.text_width(font, "SKELL") + 9.0 + cv.text_width(font, "STUDIO") <= 350.0);
             let mut look = Look { alpha: 1.0, scale: 1.0, progress: 0.25, caption: "Loading project".into() };
             let first = painter.paint(&look).clone();
             let at = |p: &Pixmap, x: f32, y: f32| p.pixel((x * scale) as u32, (y * scale) as u32).unwrap();

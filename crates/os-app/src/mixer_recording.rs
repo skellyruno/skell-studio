@@ -57,6 +57,22 @@ pub fn input_menu(s: &State,t: u16,x: f32,y: f32)->Popup {
     if items.len()==2 { items.push(PItem::new("No audio inputs found: check Settings > Audio",Cmd::Nothing).off()); }
     Popup{x,y,items,sub:None,scroll:[0;2], cascade: Vec::new()}
 }
+/// Index clip occupancy and instrument lanes once, then select eligible rows.
+fn recording_rows(s: &State, rows: &pl::Rows, count: usize) -> Vec<u16> {
+    let mut occupied = [false; pl::TRACKS as usize];
+    for c in pl::clips(s) {
+        if let Some(row) = occupied.get_mut(usize::from(c.track)) { *row = true; }
+    }
+    if let Some(a) = s.project.arrangement() {
+        for v in &s.project.instrument_lanes {
+            if v.1 == a.number {
+                if let Some(row) = occupied.get_mut(usize::from(v.2)) { *row = true; }
+            }
+        }
+    }
+    (0..pl::TRACKS).filter(|&r| !occupied[usize::from(r)] && rows.height(r)>0.
+        && !pl::track_info(s,r).is_some_and(|t|t.locked)).take(count).collect()
+}
 impl App {
     pub(crate) fn set_mixer_input(&mut self,t:u16,input:Option<Input>)->Option<String> {
         if crate::mixer::locked(&self.state, t)
@@ -126,10 +142,9 @@ impl App {
         self.state.song_mode=true;
         let start=self.selection_loop().filter(|&(a,b)|self.state.playlist.pos<a||self.state.playlist.pos>=b).map_or(self.state.playlist.pos,|r|r.0);
         let rows=pl::Rows::new(&self.state);
-        let _row=(0..pl::TRACKS).find(|&row|rows.height(row)>0.&&!pl::track_info(&self.state,row).is_some_and(|t|t.locked)&&!pl::clips(&self.state).iter().any(|c|c.track==row)).ok_or("There is no free playlist track for this take")?;
         let armed: Vec<u16> = self.state.mixer.recording.armed.iter().copied().collect();
         if armed.len() > 64 { return Err("Up to 64 mixer inputs can be recorded together".into()); }
-        let free: Vec<u16> = (0..pl::TRACKS).filter(|&r| !self.state.project.instrument_lanes.iter().any(|v|self.state.project.arrangement().is_some_and(|a|v.1==a.number) && v.2==r) && rows.height(r)>0. && !pl::track_info(&self.state,r).is_some_and(|t|t.locked) && !pl::clips(&self.state).iter().any(|c|c.track==r)).take(armed.len()).collect();
+        let free = recording_rows(&self.state, &rows, armed.len());
         if free.len()!=armed.len() { return Err("Not enough empty Playlist tracks for the armed inputs".into()); }
         let mut tracks = Vec::new();
         for (t,row) in armed.into_iter().zip(free) {
@@ -148,6 +163,26 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn recording_rows_match_reference_on_large_project() {
+        let mut app = App::new(None);
+        let s = &mut app.state;
+        let a = pl::arr_mut(s);
+        a.clips.clear();
+        for i in 0..50_000u32 {
+            a.clips.push(os_model::Clip::new(i, 192, (i % 360) as u16, os_model::ClipSource::Pattern(1)));
+        }
+        a.tracks[360].locked = true;
+        a.tracks[361].collapsed = true;
+        a.tracks[362].grouped = true;
+        let number = a.number;
+        let rows = pl::Rows::new(s);
+        let expected: Vec<_> = (0..pl::TRACKS).filter(|&r| !s.project.instrument_lanes.iter().any(|v|v.1==number && v.2==r)
+            && rows.height(r)>0. && !pl::track_info(s,r).is_some_and(|t|t.locked)
+            && !pl::clips(s).iter().any(|c|c.track==r)).take(64).collect();
+        assert_eq!(recording_rows(s, &rows, 64), expected);
+        assert_eq!(expected.len(), 64);
+    }
     #[test]
     fn loop_audio_records_three_lanes_without_trimming_away_previous_passes() {
         let _lock=crate::capture::TEST_RECORDING.lock().unwrap_or_else(|e|e.into_inner());

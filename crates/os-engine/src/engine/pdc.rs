@@ -29,7 +29,11 @@ impl Pad {
     /// A pad whose length changes starts empty; one that keeps its length keeps what it holds.
     pub fn set_len(&mut self, n: usize) {
         if n != self.line.len() {
-            self.line = vec![[0.0; 2]; n];
+            // Preserve reserved storage across bypass and smaller latency
+            // changes. Reset samples exactly as before; growth past capacity
+            // can still allocate, but repeated changes within it cannot.
+            self.line.clear();
+            self.line.resize(n, [0.0; 2]);
             self.at = 0;
         }
     }
@@ -37,6 +41,29 @@ impl Pad {
     pub fn clear(&mut self) {
         self.line.fill([0.0; 2]);
         self.at = 0;
+    }
+
+    /// Mix a delayed auxiliary output directly into a destination without
+    /// copying the instrument's buffer. Advance the delay for all source
+    /// frames even when the destination is shorter.
+    pub fn add_to(&mut self, src: &[f32], dst: &mut [f32]) {
+        let n = self.line.len();
+        if n == 0 {
+            for (d, s) in dst.iter_mut().zip(src) { *d += *s; }
+            return;
+        }
+        let mut frames = src.chunks_exact(2);
+        for (i, f) in frames.by_ref().enumerate() {
+            let out = self.line[self.at];
+            self.line[self.at] = [f[0], f[1]];
+            self.at += 1;
+            if self.at == n { self.at = 0; }
+            if let Some(d) = dst.get_mut(i * 2) { *d += out[0]; }
+            if let Some(d) = dst.get_mut(i * 2 + 1) { *d += out[1]; }
+        }
+        if let Some(&last) = frames.remainder().first() {
+            if let Some(d) = dst.get_mut(src.len() - 1) { *d += last; }
+        }
     }
 
     /// Delays interleaved stereo `buf` in place by the pad's length.
@@ -160,10 +187,9 @@ pub(super) struct Pdc {
     pub chan_pad: Vec<Pad>,
     pub aux_pad: Vec<Vec<Pad>>,
     /// What the pads were last worked out with, for the automation waits: per track `leaving`, per slot `arriving`
-    /// plus the delays of the slots above it that ran; and per track whether a slot was on (the master always counts).
+    /// plus the delays of the slots above it that ran.
     leaving: Vec<i64>,
     slot_late: Vec<[i64; 64]>,
-    any_on: Vec<bool>,
     /// Slots that were off when the project was loaded: values for them never wait.
     off_at_load: Vec<[bool; 64]>,
     /// The longest a sound takes through the pads, and the frames a live engine still plays after its last sound.
@@ -179,7 +205,7 @@ pub(super) struct Pdc {
     /// The engine follows another one's tails on the stream (`Engine::carry_on`): its head is not skipped, as it is
     /// those tails going on; its song comes in that much later, the position heard as ever (`lag`).
     pub follows: bool,
-    /// A slot was switched: an insert whose slots all went off, or one came on, works the pads out again.
+    /// A slot or track effect switch changed: recompute the active delay path.
     pub switched: bool,
     /// The first tick's slot values have reached the slots already.
     pub delivered: bool,
@@ -285,16 +311,11 @@ impl Engine {
         self.tracks[t].slots_enabled && if t == 0 { self.master_fx } else { self.insert_fx }
     }
 
-    /// At least one of track `t`'s slots is on (the master always counts as having one).
-    fn slots_on(&self, t: usize) -> bool {
-        t == 0 || self.tracks[t].effects.iter().any(|f| f.on)
-    }
-
-    /// At the start of a tick, before its values arrive: when a delay changed during the last tick, or an insert's
-    /// slots all went off (or one came on again), the pads are worked out again now (spec: "When the delays change
-    /// during a song").
+    /// At the start of a tick, before its values arrive: when a delay or effect switch changed during the
+    /// last tick, recompute the pads. One delayed slot can change the path while other slots remain on;
+    /// the master and track-level effect switches must also be included.
     pub(super) fn check_delays(&mut self) {
-        if std::mem::take(&mut self.pdc.switched) && (0..self.tracks.len()).any(|t| self.pdc.any_on.get(t).is_some_and(|&on| on != self.slots_on(t))) {
+        if std::mem::take(&mut self.pdc.switched) {
             self.pdc.due = true;
         }
         if self.pdc.due && !self.pdc.first {
@@ -355,8 +376,8 @@ impl Engine {
         }
         let l = lateness(&ins, &self.order, self.rate);
         let runs: Vec<bool> = (0..n).map(|t| self.slots_run(t) && !self.pdc.manual).collect();
-        let on: Vec<bool> = (0..n).map(|t| self.slots_on(t)).collect();
-        self.pdc.slot_late = vec![[0; 64]; n];
+        // Every slot is overwritten below. Keep the existing allocation.
+        self.pdc.slot_late.resize(n, [0; 64]);
         for (t, m) in self.tracks.iter_mut().enumerate() {
             // What the engine plays into the track itself (sampler voices, the metronome) reports no delay.
             m.pad.set_len(l.channel_pad(t, 0));
@@ -369,8 +390,9 @@ impl Engine {
                 fx.dry_pad.set_len(fx.delay as usize);
             }
             let mut late = l.arriving[t] + if m.custom_strip && !m.strip_bypassed {m.tune.as_ref().map_or(0,|t|i64::from(t.latency()))}else{0};
-            let mut order:Vec<usize>=(0..64).collect();
-            order.sort_by_key(|&k| if m.strip_slot==Some(k){0}else if k==10 {if m.parametric_pre {1}else{66}} else {k+2});
+            let mut order: [usize; 64] = std::array::from_fn(|k| k);
+            // Keys are unique (strip=0, pre/post EQ=1/66, other slots=2..65).
+            order.sort_unstable_by_key(|&k| if m.strip_slot==Some(k){0}else if k==10 {if m.parametric_pre {1}else{66}} else {k+2});
             for k in order {
                 self.pdc.slot_late[t][k] = late;
                 if k == 10 || Some(k)==m.strip_slot || runs[t] {
@@ -427,7 +449,6 @@ impl Engine {
             self.pdc.cap_skip = l.leaving.iter().map(|&v| (v.max(0) as u64).min(l.start)).collect();
         }
         self.pdc.leaving = l.leaving;
-        self.pdc.any_on = on;
         (self.pdc.due, self.pdc.first, self.pdc.fresh) = (false, false, false);
     }
 
@@ -517,6 +538,48 @@ mod tests {
         let mut d = vec![9.0, 9.0, 0.0, 0.0];
         p.run(&mut d);
         assert_eq!(d, vec![0.0, 0.0, 9.0, 9.0], "a new length starts empty");
+    }
+
+    #[test]
+    fn direct_aux_mix_matches_copy_delay_mix_and_preserves_history() {
+        for delay in [0, 1, 7, 128] {
+            let mut original = Pad::default();
+            let mut direct = Pad::default();
+            original.set_len(delay);
+            direct.set_len(delay);
+            for (n, m) in [(256, 256), (17, 3), (2, 0), (1, 5), (0, 2), (513, 600), (64, 64)] {
+                let src: Vec<_> = (0..n).map(|i| (i as f32 * 0.7).sin()).collect();
+                let mut expected = vec![0.25; m];
+                let mut actual = expected.clone();
+                let mut copy = src.clone();
+                original.run(&mut copy);
+                for (d, s) in expected.iter_mut().zip(&copy) { *d += *s; }
+                direct.add_to(&src, &mut actual);
+                assert_eq!(expected, actual);
+                assert_eq!(original.line, direct.line);
+                assert_eq!(original.at, direct.at);
+            }
+        }
+    }
+
+    #[test]
+    fn a_pad_reuses_storage_and_clears_history_across_latency_changes() {
+        let mut pad = Pad::default();
+        pad.set_len(4096);
+        let capacity = pad.line.capacity();
+        let address = pad.line.as_ptr();
+        for n in [64, 0, 1024, 1, 4096, 0, 4096] {
+            pad.set_len(n);
+            assert_eq!(pad.line.capacity(), capacity);
+            assert_eq!(pad.line.as_ptr(), address);
+            assert_eq!(pad.at, 0);
+            assert!(pad.line.iter().all(|&frame| frame == [0.0; 2]));
+            if n > 0 {
+                let mut impulse = [0.75, -0.25];
+                pad.run(&mut impulse);
+                assert_eq!(impulse, [0.0; 2]);
+            }
+        }
     }
 
     /// The spec's settings table ("Checked against FL"): impulses from a channel on insert 1 through it into the
@@ -884,6 +947,28 @@ mod tests {
         // A seek skips the head again, as any playback's.
         e.seek_tick(96);
         assert_eq!(e.next_tick().map(|(s, t, ..)| (s.len() / 2, t)), Some((TICK - 100, 96.0)));
+    }
+
+    #[test]
+    fn bypassing_one_delayed_slot_updates_parallel_paths_with_other_slots_on() {
+        let p = project(&[1, 2], 3);
+        let mut e = engine(&p, vec![(1, 0, Late::new(100)), (1, 1, Late::new(150))], false);
+        e.next_tick();
+        assert_eq!(e.tracks[2].routes[0].pad.len(), 250);
+        e.tracks[1].set_slot_on(0, false);
+        e.pdc.switched = true;
+        e.check_delays();
+        assert_eq!(e.tracks[2].routes[0].pad.len(), 150);
+        assert_eq!(e.pdc.slot_late[1][1], e.pdc.slot_late[1][0]);
+        e.tracks[1].set_slot_on(0, true);
+        e.pdc.switched = true;
+        e.check_delays();
+        assert_eq!(e.tracks[2].routes[0].pad.len(), 250);
+        assert_eq!(e.pdc.slot_late[1][1] - e.pdc.slot_late[1][0], 100);
+        e.tracks[1].slots_enabled = false;
+        e.pdc.switched = true;
+        e.check_delays();
+        assert_eq!(e.tracks[2].routes[0].pad.len(), 0);
     }
 
     #[test]

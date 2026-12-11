@@ -318,6 +318,8 @@ struct Shell {
     /// Shortest time from one frame's start to the next, from the refresh rate of `frame_monitor` (see `frame_interval`).
     frame: Duration,
     frame_monitor: Option<winit::monitor::MonitorHandle>,
+    /// Display hotplug checks need not enumerate monitors on every pointer event.
+    display_checked: Instant,
     /// The startup splash, until startup is done and it has faded away (`splash`).
     splash: Option<splash::Splash>,
     /// The main window has shown its first frame.
@@ -728,12 +730,15 @@ impl Shell {
     fn step(&mut self, el: &ActiveEventLoop, held: bool) {
         if self.app.state.native_view.is_none() {self.main_mouse=self.app.mouse;}
         self.detached.sync(&mut self.app,el,&mut self.tool_cursors);
-        let current=screens(el);
-        if current!=self.display_layout {
-            self.display_layout=current.clone();
-            if let (Some(w),Some(m))=(&self.window,self.main_win) {
-                let next=layout::on_screens(m,&current);
-                if next!=m {set_maximized(w,false);w.set_outer_position(winit::dpi::PhysicalPosition::new(next.pos.0,next.pos.1));let _=w.request_inner_size(winit::dpi::PhysicalSize::new(next.size.0,next.size.1));self.main_win=Some(next);}
+        if self.display_checked.elapsed() >= Duration::from_millis(500) {
+            self.display_checked = Instant::now();
+            let current=screens(el);
+            if current!=self.display_layout {
+                if let (Some(w),Some(m))=(&self.window,self.main_win) {
+                    let next=layout::on_screens(m,&current);
+                    if next!=m {set_maximized(w,false);w.set_outer_position(winit::dpi::PhysicalPosition::new(next.pos.0,next.pos.1));let _=w.request_inner_size(winit::dpi::PhysicalSize::new(next.size.0,next.size.1));self.main_win=Some(next);}
+                }
+                self.display_layout=current;
             }
         }
         self.prepare_main();
@@ -1732,6 +1737,8 @@ fn screenshot(args: &[String]) {
             other => path = Some(std::path::PathBuf::from(other)),
         }
     }
+    // Only this explicit screenshot request reveals the normally hidden Debug tab.
+    let _debug_capture = (settings == Some(views::settings::DEBUG)).then(crate::workspace_visibility::debug_for_capture);
     let mut app = App::new(path);
     if let Some(i) = insert {
         app.state.selected_mixer = i;
@@ -1895,8 +1902,16 @@ fn screenshot(args: &[String]) {
     let (w, h) = size.unwrap_or(((1920.0 * scale).round() as u32, (1080.0 * scale).round() as u32));
     let mut canvas = Canvas::new(w, h, scale).expect("canvas");
     app.paint(&mut canvas, None);
-    if settle_plugin_palette {
-        // The first paint starts the 180 ms opening animation. Wait after that frame, then capture the settled palette.
+    // Headless captures may wait for visual assets; the live renderer never waits.
+    if wait {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while app.state.playlist.waveform_busy() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+            if app.state.playlist.poll_waveforms() { app.paint(&mut canvas, None); }
+        }
+    }
+    if settle_plugin_palette || menu.is_some() || settings.is_some() || browser_menu || lane_menu {
+        // Capture settled real menus, palette and settings, not their first animated frame.
         std::thread::sleep(Duration::from_millis(300));
         app.paint(&mut canvas, None);
     }
@@ -2335,6 +2350,7 @@ fn main() {
         frame_start: Instant::now(),
         frame: FRAME,
         frame_monitor: None,
+        display_checked: Instant::now() - Duration::from_millis(500),
         detached: Default::default(),
         main_mouse: (-1.,-1.), display_layout: Vec::new(),
         splash,

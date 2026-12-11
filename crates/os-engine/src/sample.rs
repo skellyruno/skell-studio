@@ -563,8 +563,9 @@ pub fn candidates(project_path: &str) -> Vec<PathBuf> {
             relative=Path::new(part).join(relative);
             let asked=dir.join(&relative);
             let Some(path)=(if asked.is_file(){Some(asked)}else{match_case(&asked).filter(|p|p.is_file())}) else{continue;};
-            let mut key=path.canonicalize().unwrap_or_else(|_|path.clone());
-            #[cfg(windows)] {key=PathBuf::from(key.to_string_lossy().to_lowercase());}
+            let key=path.canonicalize().unwrap_or_else(|_|path.clone());
+            #[cfg(windows)]
+            let key=PathBuf::from(key.to_string_lossy().to_lowercase());
             let score=depth+1;
             let entry=found.entry(key).or_insert((score,path));entry.0=entry.0.max(score);
         }

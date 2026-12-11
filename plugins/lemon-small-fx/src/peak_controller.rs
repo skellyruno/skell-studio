@@ -98,9 +98,9 @@ const CONTROLS: [Control; 12] = [
 ];
 
 pub const SPEC: &Spec = &Spec {
-    name: "Lemon Peak Controller",
+    name: "Skelly Peak Controller",
     word: "PEAK CONTROLLER",
-    about: "AQUILA's peak controller",
+    about: "Skelly Audio's peak controller",
     settings: &SETTINGS,
     version: None,
     any_version: false,

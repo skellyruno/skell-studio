@@ -63,6 +63,7 @@ impl App {
     /// take the samples behind the placeholders from there, and so do the hosted Lemon Samplers.
     pub(crate) fn set_factory_folder(&mut self, chosen: Option<PathBuf>) {
         crate::settings_file::write(KEY, &chosen.as_deref().map(|d| d.to_string_lossy().into_owned()).unwrap_or_default());
+        self.state.playlist.clear_waveforms();
         self.transport.set_factory(dir());
         for row in self.state.hosted_rows.clone() {
             let Some(ch) = self.state.project.channels.get(row).filter(|c| c.kind.is_sampler()) else { continue };

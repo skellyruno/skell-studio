@@ -175,7 +175,8 @@ fn level_y(a: f32) -> f32 {
 pub fn paint(c: &mut Canvas, t: &Palette, m: &dyn Model, st: &ViewState, look: &Look, hint: &str) -> Vec<Hit> {
     let mut ui = Ui { c, t, m, st, hits: Vec::new() };
     ui.c.begin_frame(None);
-    ui.c.clear(plug::BG);
+    let face = lemon::hardware_identity("LIMITER");
+    lemon::hardware_background(ui.c, Rect::new(0.0, 0.0, W as f32, H as f32), face);
     view_strip(&mut ui);
     display(&mut ui, look);
     if !hint.is_empty() {
@@ -185,7 +186,7 @@ pub fn paint(c: &mut Canvas, t: &Palette, m: &dyn Model, st: &ViewState, look: &
     }
     headings(&mut ui);
     for r in [LOUDNESS_CARD, MODE_CARD, GATE_CARD] {
-        lemon::plug_panel(ui.c, r);
+        lemon::hardware_panel(ui.c, r, face);
     }
     // The mode card's loudness controls (CEIL; THRES, KNEE, RATIO) sit under LOUDNESS, its envelope under ENVELOPE.
     ui.c.fill_rect(Rect::span(283.0, 283.0, 190.0, 264.0), plug::PANEL_LINE);
@@ -441,6 +442,18 @@ fn display(ui: &mut Ui, look: &Look) {
             ui.c.fill_rect(Rect::new(x, y, 1.0, bot - y), brand::MAIN.with_alpha(220));
         }
     }
+    // Peak outlines use the existing measured history, with no new telemetry.
+    if n > 1 {
+        let start = cols.len() - n;
+        if show_in {
+            let points: Vec<_> = (0..n).map(|i| (x_of(i), level_y(cols[start + i].input))).collect();
+            ui.c.polyline(&points, 1.0, LAVENDER.with_alpha(220));
+        }
+        if show_out {
+            let points: Vec<_> = (0..n).map(|i| (x_of(i), level_y(cols[start + i].output))).collect();
+            ui.c.polyline(&points, 1.2, brand::MAIN);
+        }
+    }
     if show_env && n > 1 {
         let start = cols.len() - n;
         let level: Vec<(f32, f32)> = (0..n).map(|i| (x_of(i), level_y(cols[start + i].level))).collect();
@@ -467,17 +480,17 @@ fn display(ui: &mut Ui, look: &Look) {
     ui.hit(d, Target::Display);
 }
 
-/// The lemon mark and "ML" in lemon beside a large faint "LIMITER", right-aligned at `right` and centred on `cy`
+/// The lemon mark and "SKELLY" in lemon beside a large faint "LIMITER", right-aligned at `right` and centred on `cy`
 /// (as Lemon Sampler's in its waveform well).
 fn wordmark(c: &mut Canvas, right: f32, cy: f32) {
     let (big, small) = (Font::condensed(22, 0).bold(), Font::condensed(10, 0).bold());
     let wb = lemon::spaced_width(c, big, "LIMITER", 2.0);
-    let ws = lemon::spaced_width(c, small, "ML", 2.5);
+    let ws = lemon::spaced_width(c, small, "SKELLY", 2.5);
     let (lh_b, lh_s) = (c.line_height(big), c.line_height(small));
     let bx = right - wb;
     lemon::spaced(c, big, bx, (cy - lh_b / 2.0).round(), Color::rgb(0xffffff).with_alpha(82), "LIMITER", 2.0);
     let sx = bx - 8.0 - ws;
-    lemon::spaced(c, small, sx, (cy - lh_s / 2.0).round() + 1.0, brand::MAIN, "ML", 2.5);
+    lemon::spaced(c, small, sx, (cy - lh_s / 2.0).round() + 1.0, brand::MAIN, "SKELLY", 2.5);
     lemon::lemon_mark(c, sx - 8.0, cy, 4.0, brand::MAIN);
 }
 

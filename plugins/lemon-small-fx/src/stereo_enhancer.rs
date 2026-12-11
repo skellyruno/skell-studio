@@ -47,9 +47,9 @@ const CONTROLS: [Control; 6] = [
 ];
 
 pub const SPEC: &Spec = &Spec {
-    name: "ML Stereo Enhancer",
+    name: "Skelly Stereo Enhancer",
     word: "STEREO ENHANCER",
-    about: "AQUILA's stereo enhancer",
+    about: "Skelly Audio's stereo enhancer",
     settings: &SETTINGS,
     version: None,
     any_version: false,
@@ -161,7 +161,7 @@ pub struct StereoEnhancerKind;
 impl Kind for StereoEnhancerKind {
     const SPEC: &'static Spec = SPEC;
     const CLAP_ID: &'static str = "org.openstudio.lemon-stereo-enhancer";
-    const CLAP_DESCRIPTION: &'static str = "AQUILA's stereo enhancer";
+    const CLAP_DESCRIPTION: &'static str = "Skelly Audio's stereo enhancer";
     const CLAP_FEATURES: &'static [ClapFeature] = &[ClapFeature::AudioEffect, ClapFeature::Utility, ClapFeature::Mixing, ClapFeature::Stereo];
     const VST3_CLASS_ID: [u8; 16] = *b"LemonStudioStEnh";
     const VST3_SUBCATEGORIES: &'static [Vst3SubCategory] = &[Vst3SubCategory::Fx, Vst3SubCategory::Spatial];

@@ -1,0 +1,38 @@
+name: Skell Studio engine-only regressions
+on:
+  pull_request:
+    branches: [main, feature/skell-release-candidate-20261121, dev/skell-waveform-performance-20261201]
+    paths:
+      - 'crates/os-engine/**'
+      - 'crates/os-model/**'
+      - 'crates/os-dsp/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.github/workflows/skell-engine-regressions.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: skell-engine-regressions-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  windows-engine:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      LIBCLANG_PATH: 'C:\Program Files\LLVM\bin'
+      OPENSTUDIO_NO_PLUGIN_BUILD: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: skell-engine-regressions-windows
+      - name: Validate engine and project model
+        shell: pwsh
+        run: |
+          cargo test --locked -p os-engine -p os-model --lib
+          if ($LASTEXITCODE -ne 0) { throw "Engine or project model regression" }

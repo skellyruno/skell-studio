@@ -349,7 +349,7 @@ impl Playback {
             config: config.valid(),
             pitch_offset: 0.,
             notes,
-            voices: vec![],
+            voices: Vec::with_capacity(15),
             live: [false; 16],
             live_up: [false; 16],
             pedal: false,
@@ -442,7 +442,11 @@ impl Playback {
         self.setup = false;
     }
     pub fn stop(&mut self) -> Vec<[u8; 3]> {
-        let mut out = vec![];
+        let mut out = Vec::new();
+        self.stop_into(&mut out);
+        out
+    }
+    fn stop_into(&mut self, out: &mut Vec<[u8; 3]>) {
         for v in self.voices.drain(..) {
             out.push([
                 0x80 | v.channel,
@@ -450,13 +454,17 @@ impl Playback {
                 self.notes[v.note].release,
             ]);
         }
-        out
     }
     pub fn live_message(&mut self, b: [u8; 3]) -> Vec<[u8; 3]> {
+        let mut out = Vec::new();
+        self.live_message_into(b, &mut out);
+        out
+    }
+    /// Append live input messages to the same reusable storage as playback.
+    pub fn live_message_into(&mut self, b: [u8; 3], out: &mut Vec<[u8; 3]>) {
         let c = b[0] & 15;
-        let mut out = vec![];
         if !self.setup {
-            out.extend(self.config.setup());
+            self.config.setup_into(out);
             self.setup = true;
         }
         if self.config.member(c) {
@@ -489,25 +497,30 @@ impl Playback {
             if b[1] == 120 || b[1] == 123 {
                 self.live = [false; 16];
                 self.live_up = [false; 16];
-                out.extend(self.stop());
+                self.stop_into(out);
             }
         }
         out.push(b);
-        out
     }
     pub fn tick(&mut self, tick: u64, on: bool) -> Vec<[u8; 3]> {
-        let mut out = std::mem::take(&mut self.pending);
+        let mut out = Vec::new();
+        self.tick_into(tick, on, &mut out);
+        out
+    }
+    /// Append messages in their original order without allocating a vector per tick.
+    pub fn tick_into(&mut self, tick: u64, on: bool, out: &mut Vec<[u8; 3]>) {
+        out.append(&mut self.pending);
         if !self.setup {
-            out.extend(self.config.setup());
+            self.config.setup_into(out);
             self.setup = true;
         }
         if !on {
-            out.extend(self.stop());
+            self.stop_into(out);
             self.last = Some(tick);
-            return out;
+            return;
         }
         if self.last.is_some_and(|last| tick != last + 1) {
-            out.extend(self.stop());
+            self.stop_into(out);
         }
         let mut i = 0;
         while i < self.voices.len() {
@@ -540,10 +553,8 @@ impl Playback {
             {
                 continue;
             }
-            let members = self.config.channels();
-            let channel = members
-                .iter()
-                .copied()
+            let channel = (0..16)
+                .filter(|&c| self.config.member(c))
                 .find(|&c| !self.live[c as usize] && !self.voices.iter().any(|v| v.channel == c))
                 .or_else(|| {
                     let v = self.voices.first()?;
@@ -609,12 +620,42 @@ impl Playback {
             }
         }
         self.last = Some(tick);
-        out
     }
 }
 #[cfg(test)]
 mod playback_tests {
     use super::*;
+    #[test]
+    fn mpe_reuses_message_buffer_through_dense_notes_and_seeks() {
+        for upper in [false, true] {
+            let config = os_model::mpe::Config { upper, members: 8, ..Default::default() };
+            let notes = (0..256).map(|i| Scheduled { start: i / 16, end: i / 16 + 8,
+                key: 48 + (i % 24) as u8, velocity: 100, release: 64,
+                expression: Default::default(), fine: 0. }).collect();
+            let mut playback = Playback::new(config, notes);
+            let mut reference = playback.clone();
+            let mut out = Vec::with_capacity(512);
+            let capacity = out.capacity();
+            for (tick, on) in (0..40).map(|t| (t, true)).chain([(2, true), (3, false), (4, true), (50, true)]) {
+                out.clear();
+                out.push([0xfe, 0, 0]); // existing caller messages must remain intact
+                playback.tick_into(tick, on, &mut out);
+                assert_eq!(out[0], [0xfe, 0, 0]);
+                assert_eq!(&out[1..], reference.tick(tick, on).as_slice());
+                assert_eq!(out.capacity(), capacity);
+                assert_eq!(playback.voices.capacity(), 15);
+            }
+            let member = if upper { 14 } else { 1 };
+            let manager = config.manager();
+            for b in [[0x90 | member, 64, 100], [0xb0 | manager, 64, 127],
+                [0x80 | member, 64, 64], [0xb0 | manager, 64, 0], [0xb0 | manager, 123, 0]] {
+                out.clear();
+                playback.live_message_into(b, &mut out);
+                assert_eq!(out, reference.live_message(b));
+                assert_eq!(out.capacity(), capacity);
+            }
+        }
+    }
     #[test]
     fn mpe_playback_channels_seek_overlap_and_muting() {
         let mut expr = os_model::mpe::Expression::default();
